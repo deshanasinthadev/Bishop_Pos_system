@@ -1,0 +1,583 @@
+const { app, BrowserWindow, ipcMain, dialog, safeStorage, shell } = require('electron')
+const path = require('node:path')
+const fs = require('node:fs')
+const crypto = require('node:crypto')
+const initSqlJs = require('sql.js')
+const { migrate } = require('./schema.cjs')
+const { createPlatform, atomicWrite, hashPassword, userSelect } = require('./platform.cjs')
+const { registerExtensions, minor, imageData, paymentMethod, localDay, addMonths } = require('./operations.cjs')
+
+let db
+let activeUser = null
+let SQL
+let platform
+let mainWindow
+let backupTimer
+const canManage = () => ["owner", "admin"].includes(activeUser?.role)
+
+const now = () => new Date().toISOString()
+const text = (value, label, max = 250) => {
+  if (typeof value !== 'string' || value.trim().length > max) throw new Error(`Invalid ${label}`)
+  return value.trim()
+}
+const number = (value, label, min = 0) => {
+  const parsed = Number(value)
+  if (!Number.isFinite(parsed) || parsed < min) throw new Error(`Invalid ${label}`)
+  return parsed
+}
+const rows = (sql, ...args) => db.prepare(sql).all(...args)
+const one = (sql, ...args) => db.prepare(sql).get(...args)
+
+class LocalDatabase {
+  constructor(database, filePath) {
+    this.raw = database
+    this.filePath = filePath
+    this.transactionDepth = 0
+    this.isOpen = true
+    this.raw.run('PRAGMA foreign_keys = ON')
+  }
+
+  get open() { return this.isOpen }
+
+  persist() {
+    if (!this.isOpen || this.transactionDepth > 0) return
+    const bytes = Buffer.from(this.raw.export())
+    this.raw.run('PRAGMA foreign_keys = ON')
+    try { atomicWrite(this.filePath, bytes) } catch (error) {
+      if (fs.existsSync(this.filePath)) {
+        this.raw.close()
+        this.raw = new SQL.Database(fs.readFileSync(this.filePath))
+        this.raw.run('PRAGMA foreign_keys = ON')
+      }
+      throw error
+    }
+  }
+
+  prepare(sql) {
+    const execute = (params, readAll) => {
+      if (!this.isOpen) throw new Error('Database connection is closed')
+      const statement = this.raw.prepare(sql)
+      try {
+        statement.bind(params)
+        if (readAll) {
+          const result = []
+          while (statement.step()) result.push(statement.getAsObject())
+          return result
+        }
+        return statement.step() ? statement.getAsObject() : undefined
+      } finally {
+        statement.free()
+      }
+    }
+    return {
+      all: (...params) => execute(params, true),
+      get: (...params) => execute(params, false),
+      run: (...params) => {
+        if (!this.isOpen) throw new Error('Database connection is closed')
+        this.raw.run(sql, params)
+        const changes = this.raw.getRowsModified()
+        const lastInsertRowid = this.raw.exec('SELECT last_insert_rowid()')[0]?.values[0]?.[0] ?? 0
+        this.persist()
+        return { changes, lastInsertRowid }
+      }
+    }
+  }
+
+  exec(sql) {
+    this.raw.exec(sql)
+    this.persist()
+  }
+
+  pragma(statement) {
+    if (/^\s*wal_checkpoint/i.test(statement)) return this.persist()
+    this.raw.run(`PRAGMA ${statement}`)
+    this.persist()
+  }
+
+  transaction(callback) {
+    return (...args) => {
+      if (this.transactionDepth > 0) throw new Error('Nested database transactions are not supported')
+      this.raw.run('BEGIN IMMEDIATE')
+      this.transactionDepth = 1
+      let result
+      try {
+        result = callback(...args)
+        this.raw.run('COMMIT')
+      } catch (error) {
+        this.raw.run('ROLLBACK')
+        this.transactionDepth = 0
+        throw error
+      }
+      this.transactionDepth = 0
+      this.persist()
+      return result
+    }
+  }
+
+  close() {
+    if (!this.isOpen) return
+    this.persist()
+    this.raw.close()
+    this.isOpen = false
+  }
+}
+
+async function initializeDatabase() {
+  const databaseDir = app.getPath('userData')
+  fs.mkdirSync(databaseDir, { recursive: true })
+  const filePath = path.join(databaseDir, 'bishop-pos.sqlite')
+  SQL ??= await initSqlJs()
+  const existing = fs.existsSync(filePath) ? new Uint8Array(fs.readFileSync(filePath)) : undefined
+  db = new LocalDatabase(new SQL.Database(existing), filePath)
+  if (!existing) db.exec(`
+    CREATE TABLE IF NOT EXISTS users (
+      id INTEGER PRIMARY KEY, name TEXT NOT NULL, username TEXT NOT NULL UNIQUE,
+      password_hash TEXT NOT NULL, role TEXT NOT NULL CHECK(role IN ('owner','cashier','technician')),
+      active INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS products (
+      id INTEGER PRIMARY KEY, name TEXT NOT NULL, sku TEXT NOT NULL UNIQUE,
+      barcode TEXT UNIQUE, category TEXT NOT NULL, brand TEXT DEFAULT '',
+      model TEXT DEFAULT '', buying_price REAL NOT NULL DEFAULT 0,
+      selling_price REAL NOT NULL DEFAULT 0, wholesale_price REAL NOT NULL DEFAULT 0,
+      quantity INTEGER NOT NULL DEFAULT 0 CHECK(quantity >= 0),
+      min_quantity INTEGER NOT NULL DEFAULT 3, warranty_months INTEGER NOT NULL DEFAULT 0,
+      description TEXT DEFAULT '', location TEXT DEFAULT '', archived INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS customers (
+      id INTEGER PRIMARY KEY, name TEXT NOT NULL, phone TEXT NOT NULL DEFAULT '',
+      email TEXT NOT NULL DEFAULT '', address TEXT NOT NULL DEFAULT '',
+      notes TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS suppliers (
+      id INTEGER PRIMARY KEY, name TEXT NOT NULL, phone TEXT NOT NULL DEFAULT '',
+      email TEXT NOT NULL DEFAULT '', address TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS sales (
+      id INTEGER PRIMARY KEY, invoice_no TEXT NOT NULL UNIQUE, customer_id INTEGER,
+      subtotal REAL NOT NULL, discount REAL NOT NULL DEFAULT 0,
+      service_charge REAL NOT NULL DEFAULT 0, total REAL NOT NULL,
+      paid REAL NOT NULL DEFAULT 0, payment_method TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'completed', created_at TEXT NOT NULL,
+      FOREIGN KEY(customer_id) REFERENCES customers(id)
+    );
+    CREATE TABLE IF NOT EXISTS sale_items (
+      id INTEGER PRIMARY KEY, sale_id INTEGER NOT NULL, product_id INTEGER NOT NULL,
+      name TEXT NOT NULL, quantity INTEGER NOT NULL, unit_price REAL NOT NULL,
+      unit_cost REAL NOT NULL, discount REAL NOT NULL DEFAULT 0,
+      FOREIGN KEY(sale_id) REFERENCES sales(id), FOREIGN KEY(product_id) REFERENCES products(id)
+    );
+    CREATE TABLE IF NOT EXISTS payments (
+      id INTEGER PRIMARY KEY, sale_id INTEGER NOT NULL, method TEXT NOT NULL,
+      amount REAL NOT NULL, created_at TEXT NOT NULL,
+      FOREIGN KEY(sale_id) REFERENCES sales(id)
+    );
+    CREATE TABLE IF NOT EXISTS stock_movements (
+      id INTEGER PRIMARY KEY, product_id INTEGER NOT NULL, quantity_delta INTEGER NOT NULL,
+      reason TEXT NOT NULL, reference TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL,
+      FOREIGN KEY(product_id) REFERENCES products(id)
+    );
+    CREATE TABLE IF NOT EXISTS repairs (
+      id INTEGER PRIMARY KEY, job_no TEXT NOT NULL UNIQUE, customer_id INTEGER,
+      device_type TEXT NOT NULL, brand TEXT NOT NULL DEFAULT '', model TEXT NOT NULL DEFAULT '',
+      serial_number TEXT NOT NULL DEFAULT '', reported_fault TEXT NOT NULL,
+      diagnosis TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'Received',
+      estimated_cost REAL NOT NULL DEFAULT 0, advance REAL NOT NULL DEFAULT 0,
+      final_cost REAL NOT NULL DEFAULT 0, technician TEXT NOT NULL DEFAULT '',
+      expected_date TEXT NOT NULL DEFAULT '', notes TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+      FOREIGN KEY(customer_id) REFERENCES customers(id)
+    );
+    CREATE TABLE IF NOT EXISTS expenses (
+      id INTEGER PRIMARY KEY, category TEXT NOT NULL, description TEXT NOT NULL,
+      amount REAL NOT NULL, payment_method TEXT NOT NULL DEFAULT 'Cash', created_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS purchases (
+      id INTEGER PRIMARY KEY, reference TEXT NOT NULL UNIQUE, supplier_id INTEGER,
+      total REAL NOT NULL, created_at TEXT NOT NULL,
+      FOREIGN KEY(supplier_id) REFERENCES suppliers(id)
+    );
+    CREATE TABLE IF NOT EXISTS purchase_items (
+      id INTEGER PRIMARY KEY, purchase_id INTEGER NOT NULL, product_id INTEGER NOT NULL,
+      quantity INTEGER NOT NULL, unit_cost REAL NOT NULL,
+      FOREIGN KEY(purchase_id) REFERENCES purchases(id), FOREIGN KEY(product_id) REFERENCES products(id)
+    );
+    CREATE TABLE IF NOT EXISTS activity_log (
+      id INTEGER PRIMARY KEY, user_id INTEGER, action TEXT NOT NULL, details TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_products_name ON products(name);
+    CREATE INDEX IF NOT EXISTS idx_products_barcode ON products(barcode);
+    CREATE INDEX IF NOT EXISTS idx_sales_created ON sales(created_at);
+    CREATE INDEX IF NOT EXISTS idx_repairs_status ON repairs(status);
+    CREATE INDEX IF NOT EXISTS idx_repairs_serial ON repairs(serial_number);
+    CREATE INDEX IF NOT EXISTS idx_movements_product ON stock_movements(product_id, created_at);
+  `)
+  migrate(db, platform.internalBackup, Boolean(existing))
+  const defaults = {
+    businessName: 'Bishop Technologies',
+    currency: 'LKR',
+    timezone: 'Asia/Colombo',
+    minStock: '3',
+    invoicePrefix: 'BTP',
+    repairPrefix: 'REP',
+    receiptSize: '80mm',
+    invoiceFooter: 'Thank you for choosing Bishop Technologies.'
+  }
+  const insertSetting = db.prepare('INSERT OR IGNORE INTO settings(key,value) VALUES (?,?)')
+  db.transaction(() => Object.entries(defaults).forEach(([key, value]) => insertSetting.run(key, value)))()
+}
+
+function audit(action, details) {
+  db.prepare('INSERT INTO activity_log(user_id,action,details,created_at) VALUES (?,?,?,?)')
+    .run(activeUser?.id ?? null, action, details, now())
+}
+
+function requireRole(...roles) {
+  if (!activeUser) throw new Error('Please sign in to continue')
+  if (!roles.includes(activeUser.role)) throw new Error('You do not have permission to perform this action')
+}
+
+function register(channel, roles, handler) {
+  ipcMain.handle(channel, (event, input = {}) => {
+    if (event.sender && (event.sender !== mainWindow?.webContents || event.senderFrame?.url !== rendererUrl())) {
+      throw new Error('Untrusted application window')
+    }
+    platform.lockIfIdle()
+    if (roles.length) requireRole(...roles)
+    return handler(input)
+  })
+}
+
+function reservedStock(id) {
+  return one("SELECT COALESCE(SUM(quantity),0) quantity FROM repair_parts WHERE product_id=? AND state='Reserved'", id).quantity
+}
+
+function availableStock(id) {
+  return (one('SELECT quantity FROM products WHERE id=? AND archived=0', id)?.quantity || 0) - reservedStock(id)
+}
+
+function createSale(sale, quotedPrices = false) {
+    if (!Array.isArray(sale.items) || (!sale.items.length && !sale.serviceCharge) || sale.items.length > 200) throw new Error('A sale must contain products')
+    const discount = minor(sale.discount || 0, 'discount')
+    const serviceCharge = minor(sale.serviceCharge || 0, 'service charge')
+    const payments = Array.isArray(sale.payments) ? sale.payments : []
+    if (!payments.length || payments.length > 5) throw new Error('Add at least one payment method')
+    const key = sale.checkoutKey ? text(sale.checkoutKey, 'checkout key', 100) : null
+    const previous = key && one('SELECT * FROM sales WHERE checkout_key=?', key)
+    if (previous) return { id: previous.id, invoiceNo: previous.invoice_no, total: previous.total, paid: previous.paid, balance: (minor(previous.total)-minor(previous.paid))/100 }
+    if (sale.heldId && !one('SELECT id FROM held_sales WHERE id=? AND user_id=?', sale.heldId, activeUser.id)) throw new Error('The held bill is no longer available')
+    const ordered = new Map()
+      let subtotal = 0
+      let cost = 0
+      const cart = sale.items.map(item => {
+        const qty = Math.floor(number(item.quantity, 'quantity', 1))
+        const product = one('SELECT id,name,selling_price,buying_price,quantity,warranty_months FROM products WHERE id=? AND archived=0', number(item.productId, 'product id', 1))
+        if (!product) throw new Error('A selected product is no longer available')
+        ordered.set(product.id, (ordered.get(product.id) || 0) + qty)
+        if (ordered.get(product.id) > availableStock(product.id)) throw new Error(`Insufficient stock for ${product.name}`)
+        const price = minor(quotedPrices ? item.unitPrice : product.selling_price, 'unit price')
+        const lineDiscount = minor(item.discount || 0, 'line discount')
+        if (lineDiscount > price * qty) throw new Error(`Discount exceeds line total for ${product.name}`)
+        subtotal += price * qty - lineDiscount
+        cost += minor(product.buying_price) * qty
+        return { product, qty, price, lineDiscount }
+      })
+      if (discount > subtotal + serviceCharge) throw new Error('Invoice discount exceeds subtotal')
+      const total = subtotal - discount + serviceCharge
+      const paymentTotal = payments.reduce((sum, payment) => sum + minor(payment.amount, 'payment amount'), 0)
+      if (paymentTotal > total + 0.005) throw new Error('Payment total exceeds invoice total')
+      if (paymentTotal + 0.005 < total && !sale.customerId) throw new Error('Select a customer for a sale with an outstanding balance')
+      payments.forEach(p => paymentMethod(p.method, true, minor(p.amount)))
+      const paid = paymentTotal
+      const prefix = one("SELECT value FROM settings WHERE key='invoicePrefix'").value
+      const invoiceNo = `${prefix}-${Date.now()}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`
+      const result = db.prepare(`INSERT INTO sales(invoice_no,customer_id,subtotal,discount,service_charge,total,paid,payment_method,created_at,checkout_key)
+        VALUES (?,?,?,?,?,?,?,?,?,?)`).run(invoiceNo, sale.customerId ? number(sale.customerId, 'customer id', 1) : null,
+        subtotal/100, discount/100, serviceCharge/100, total/100, paid/100, payments.map(p => p.method).join(', '), now(), key)
+      const saleId = Number(result.lastInsertRowid)
+      for (const item of cart) {
+        db.prepare('UPDATE products SET quantity=quantity-?,updated_at=? WHERE id=?').run(item.qty, now(), item.product.id)
+        if (item.product.warranty_months > 0 && !one('SELECT id FROM warranties WHERE sale_id=? AND product_id=?', saleId, item.product.id)) {
+          db.prepare("INSERT INTO warranties(kind,customer_id,product_id,sale_id,starts_on,ends_on,description,created_at) VALUES ('Product',?,?,?,?,?,?,?)")
+            .run(sale.customerId || null, item.product.id, saleId, localDay(), addMonths(localDay(), item.product.warranty_months), item.product.name, now())
+        }
+        db.prepare(`INSERT INTO sale_items(sale_id,product_id,name,quantity,unit_price,unit_cost,discount)
+          VALUES (?,?,?,?,?,?,?)`).run(saleId, item.product.id, item.product.name, item.qty, item.price/100, item.product.buying_price, item.lineDiscount/100)
+        db.prepare(`INSERT INTO stock_movements(product_id,quantity_delta,reason,reference,created_at)
+          VALUES (?,?,'Sale',?,?)`).run(item.product.id, -item.qty, invoiceNo, now())
+      }
+      for (const payment of payments) {
+        db.prepare('INSERT INTO payments(sale_id,method,amount,created_at) VALUES (?,?,?,?)')
+          .run(saleId, payment.method, minor(payment.amount)/100, now())
+      }
+      if (sale.heldId) db.prepare('DELETE FROM held_sales WHERE id=? AND user_id=?').run(sale.heldId, activeUser.id)
+      audit('Sale completed', `${invoiceNo}; total ${(total/100).toFixed(2)}; cost ${(cost/100).toFixed(2)}`)
+      return { id: saleId, invoiceNo, subtotal: subtotal/100, discount: discount/100, serviceCharge: serviceCharge/100, total: total/100, paid: paid/100, balance: (total-paid)/100 }
+}
+
+function registerIpc() {
+  platform.registerPlatform(register)
+  register('auth:setup', [], ({ name, username, password }) => {
+    if (one('SELECT COUNT(*) AS count FROM users').count !== 0) throw new Error('Owner account already exists')
+    const safeName = text(name, 'name', 100)
+    const safeUsername = text(username, 'username', 50).toLowerCase()
+    if (safeName.length < 2 || !/^[a-z0-9._-]{3,50}$/.test(safeUsername) ||
+      typeof password !== 'string' || password.length < 10 || password.length > 256) {
+      throw new Error('Use a name and username, and a password of at least 10 characters')
+    }
+    const salt = crypto.randomBytes(16).toString('hex')
+    const hash = crypto.scryptSync(password, salt, 64).toString('hex')
+    const result = db.prepare("INSERT INTO users(name,username,password_hash,role,created_at) VALUES (?,?,?,'owner',?)")
+      .run(safeName, safeUsername, `${salt}:${hash}`, now())
+    activeUser = { id: Number(result.lastInsertRowid), name: safeName, username: safeUsername, role: 'owner' }
+    audit('Account created', `Owner account ${safeUsername}`)
+    return activeUser
+  })
+  register('users:list', ['owner'], () => rows(`SELECT id,name,username,effective_role role,active,created_at FROM (${userSelect}) ORDER BY id`))
+  register('users:create', ['owner'], ({ name, username, password, role }) => {
+    const safeName = text(name, 'name', 100)
+    const safeUsername = text(username, 'username', 50).toLowerCase()
+    const safeRole = text(role, 'role', 20)
+    if (safeName.length < 2 || !/^[a-z0-9._-]{3,50}$/.test(safeUsername) ||
+      !['admin', 'cashier', 'technician'].includes(safeRole) || typeof password !== 'string' ||
+      password.length < 10 || password.length > 256) {
+      throw new Error('Provide valid staff details and a password of at least 10 characters')
+    }
+    const passwordHash = hashPassword(password)
+    db.transaction(() => {
+      const result = db.prepare('INSERT INTO users(name,username,password_hash,role,created_at) VALUES (?,?,?,?,?)')
+        .run(safeName, safeUsername, passwordHash, safeRole === 'admin' ? 'cashier' : safeRole, now())
+      if (safeRole === 'admin') db.prepare('INSERT INTO staff_admins VALUES (?)').run(result.lastInsertRowid)
+      audit('Staff account created', safeUsername + ' (' + safeRole + ')')
+    })()
+    return true
+  })
+
+  register('products:list', ['owner', 'admin', 'cashier', 'technician'], ({ search = '', category = '' }) =>
+    rows(`SELECT id,name,sku,barcode,category,brand,model,selling_price,wholesale_price,
+      ${canManage() ? 'buying_price' : 'NULL AS buying_price'},
+      quantity AS on_hand, quantity - COALESCE((SELECT SUM(rp.quantity) FROM repair_parts rp WHERE rp.product_id=products.id AND rp.state='Reserved'),0) quantity,
+      min_quantity,warranty_months,location,description,image,updated_at FROM products
+      WHERE archived=0 AND (?='' OR category=?) AND (?='' OR name LIKE ? OR sku LIKE ? OR barcode LIKE ?)
+      ORDER BY name LIMIT 500`, category, category, text(search, 'search', 100), `%${search}%`, `%${search}%`, `%${search}%`))
+  register('products:save', ['owner', 'admin'], (p) => {
+    const timestamp = now()
+    const current = p.id ? one('SELECT * FROM products WHERE id=? AND archived=0', p.id) : null
+    if (p.id && !current) throw new Error('Product not found')
+    const data = [
+      text(p.name, 'product name', 150), text(p.sku, 'SKU', 60), p.barcode ? text(p.barcode, 'barcode', 80) : null,
+      text(p.category, 'category', 80), text(p.brand || '', 'brand', 80), text(p.model || '', 'model', 80),
+      minor(p.buyingPrice, 'buying price')/100, minor(p.sellingPrice, 'selling price')/100,
+      minor(p.wholesalePrice || 0, 'wholesale price')/100, current ? current.quantity : Math.floor(number(p.quantity ?? 0, 'quantity')),
+      Math.floor(number(p.minQuantity ?? one("SELECT value FROM settings WHERE key='minStock'").value, 'minimum quantity')), Math.floor(number(p.warrantyMonths || 0, 'warranty')),
+      text(p.description ?? current?.description ?? '', 'description', 1000), text(p.location ?? current?.location ?? '', 'location', 80), timestamp
+    ]
+    if (!data[0] || !data[1] || !['Computer','Mobile','Other'].includes(data[3])) throw new Error('Enter a product name, SKU and inventory section')
+    if (one('SELECT id FROM products WHERE (sku=? COLLATE NOCASE OR barcode=? COLLATE NOCASE) AND id<>?', data[1], data[2], p.id || 0)) {
+      throw new Error('That SKU or barcode is already assigned to a product')
+    }
+    const transaction = db.transaction(() => {
+      if (p.id) {
+        db.prepare(`UPDATE products SET name=?,sku=?,barcode=?,category=?,brand=?,model=?,buying_price=?,
+          selling_price=?,wholesale_price=?,quantity=?,min_quantity=?,warranty_months=?,description=?,location=?,updated_at=?
+          WHERE id=?`).run(...data, number(p.id, 'product id', 1))
+      } else {
+        const result = db.prepare(`INSERT INTO products(name,sku,barcode,category,brand,model,buying_price,selling_price,
+          wholesale_price,quantity,min_quantity,warranty_months,description,location,created_at,updated_at)
+          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(...data.slice(0, -1), timestamp, timestamp)
+        if (data[9] > 0) db.prepare(`INSERT INTO stock_movements(product_id,quantity_delta,reason,created_at)
+          VALUES (?,?,'Initial stock',?)`).run(result.lastInsertRowid, data[9], timestamp)
+      }
+      if (typeof p.image === 'string') db.prepare('UPDATE products SET image=? WHERE sku=?').run(imageData(p.image), data[1])
+      audit(p.id ? 'Product updated' : 'Product created', `${data[0]} (${data[1]})`)
+    })
+    transaction()
+    return true
+  })
+  register('products:adjust', ['owner', 'admin'], ({ id, delta, reason }) => {
+    const quantityDelta = Math.trunc(Number(delta))
+    if (!Number.isSafeInteger(quantityDelta) || quantityDelta === 0) throw new Error('Enter a non-zero whole number')
+    const productId = number(id, 'product id', 1)
+    const result = db.transaction(() => {
+      const product = one('SELECT name,quantity FROM products WHERE id=? AND archived=0', productId)
+      if (!product || availableStock(productId) + quantityDelta < 0) throw new Error('Adjustment exceeds available stock')
+      db.prepare('UPDATE products SET quantity=?,updated_at=? WHERE id=?').run(product.quantity + quantityDelta, now(), productId)
+      db.prepare('INSERT INTO stock_movements(product_id,quantity_delta,reason,created_at) VALUES (?,?,?,?)')
+        .run(productId, quantityDelta, text(reason, 'reason', 100), now())
+      audit('Stock adjusted', `${product.name}: ${quantityDelta}`)
+      return true
+    })()
+    return result
+  })
+  register('products:archive', ['owner', 'admin'], ({ id }) => {
+    if (reservedStock(id)) throw new Error('Release the reserved parts before archiving this product')
+    const result = db.prepare('UPDATE products SET archived=1,updated_at=? WHERE id=?').run(now(), number(id, 'id', 1))
+    audit('Product archived', `Product ${id}`)
+    return result.changes > 0
+  })
+
+  register('customers:list', ['owner', 'admin', 'cashier', 'technician'], ({ search = '' }) =>
+    rows(`SELECT c.*, ${canManage() ? '(SELECT COALESCE(SUM(total),0) FROM sales s WHERE s.customer_id=c.id AND s.status=\'completed\')' : 'NULL'} spending
+      FROM customers c WHERE ?='' OR c.name LIKE ? OR c.phone LIKE ? ORDER BY c.name LIMIT 500`,
+    text(search, 'search', 100), `%${search}%`, `%${search}%`))
+  register('customers:save', ['owner', 'admin', 'cashier'], (p) => {
+    const values = [text(p.name, 'customer name', 150), text(p.phone || '', 'phone', 40),
+      text(p.email || '', 'email', 150), text(p.address || '', 'address', 300), text(p.notes || '', 'notes', 1000)]
+    if (p.id) db.prepare('UPDATE customers SET name=?,phone=?,email=?,address=?,notes=? WHERE id=?').run(...values, number(p.id, 'id', 1))
+    else db.prepare('INSERT INTO customers(name,phone,email,address,notes,created_at) VALUES (?,?,?,?,?,?)').run(...values, now())
+    audit(p.id ? 'Customer updated' : 'Customer created', values[0])
+    return true
+  })
+  register('suppliers:list', ['owner', 'admin'], () => rows(`SELECT s.*,COALESCE((SELECT SUM(ROUND(p.total*100)-p.paid_minor) FROM purchases p
+    WHERE p.supplier_id=s.id AND p.paid_minor IS NOT NULL),0)/100.0 balance FROM suppliers s ORDER BY name LIMIT 500`))
+  register('suppliers:save', ['owner', 'admin'], (p) => {
+    const values = [text(p.name, 'supplier name', 150), text(p.phone || '', 'phone', 40),
+      text(p.email || '', 'email', 150), text(p.address || '', 'address', 300)]
+    if (p.id) db.prepare('UPDATE suppliers SET name=?,phone=?,email=?,address=? WHERE id=?').run(...values, number(p.id, 'id', 1))
+    else db.prepare('INSERT INTO suppliers(name,phone,email,address,created_at) VALUES (?,?,?,?,?)').run(...values, now())
+    return true
+  })
+  register('purchases:list', ['owner', 'admin'], () => rows(`SELECT p.*,s.name supplier,
+    (SELECT COUNT(*) FROM purchase_items i WHERE i.purchase_id=p.id) lines
+    FROM purchases p LEFT JOIN suppliers s ON s.id=p.supplier_id ORDER BY p.id DESC LIMIT 500`))
+  register('purchases:create', ['owner', 'admin'], (purchase) => {
+    if (!Array.isArray(purchase.items) || purchase.items.length === 0 || purchase.items.length > 200) {
+      throw new Error('Add at least one product to the purchase')
+    }
+    const supplierId = number(purchase.supplierId, 'supplier id', 1)
+    const reference = `PUR-${Date.now()}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`
+    return db.transaction(() => {
+      let total = 0
+      const items = purchase.items.map(item => {
+        const productId = number(item.productId, 'product id', 1)
+        const quantity = Math.floor(number(item.quantity, 'quantity', 1))
+        const unitCost = minor(item.unitCost, 'unit cost')
+        const product = one('SELECT id,name FROM products WHERE id=? AND archived=0', productId)
+        if (!product) throw new Error('A selected product is no longer available')
+        total += quantity * unitCost
+        return { product, quantity, unitCost }
+      })
+      const paid = purchase.paid === undefined ? total : minor(purchase.paid, 'paid amount')
+      if (paid > total) throw new Error('Payment exceeds the purchase total')
+      const result = db.prepare('INSERT INTO purchases(reference,supplier_id,total,created_at,paid_minor) VALUES (?,?,?,?,?)')
+        .run(reference, supplierId, total/100, now(), paid)
+      if (paid) db.prepare('INSERT INTO supplier_payments(purchase_id,amount_minor,method,created_at) VALUES (?,?,?,?)')
+        .run(result.lastInsertRowid, paid, paymentMethod(purchase.method || 'Cash'), now())
+      for (const item of items) {
+        db.prepare('INSERT INTO purchase_items(purchase_id,product_id,quantity,unit_cost) VALUES (?,?,?,?)')
+          .run(result.lastInsertRowid, item.product.id, item.quantity, item.unitCost/100)
+        db.prepare('UPDATE products SET quantity=quantity+?,buying_price=?,updated_at=? WHERE id=?')
+          .run(item.quantity, item.unitCost/100, now(), item.product.id)
+        db.prepare(`INSERT INTO stock_movements(product_id,quantity_delta,reason,reference,created_at)
+          VALUES (?,?,'Purchase received',?,?)`).run(item.product.id, item.quantity, reference, now())
+      }
+      audit('Purchase received', `${reference}; total ${(total/100).toFixed(2)}`)
+      return { reference, total: total/100 }
+    })()
+  })
+
+  register('sales:list', ['owner', 'admin', 'cashier'], ({ search = '', from = '', to = '' }) => {
+    const term = '%' + text(search, 'search', 100) + '%'
+    return rows(`SELECT s.*,c.name customer FROM sales s LEFT JOIN customers c ON c.id=s.customer_id
+      WHERE (s.invoice_no LIKE ? OR c.name LIKE ? OR c.phone LIKE ?)
+      AND (?='' OR date(s.created_at,'+5 hours','+30 minutes')>=date(?))
+      AND (?='' OR date(s.created_at,'+5 hours','+30 minutes')<=date(?)) ORDER BY s.id DESC LIMIT 500`, term, term, term, from, from, to, to)
+  })
+  register('sales:create', ['owner', 'admin', 'cashier'], sale => db.transaction(() => createSale(sale))())
+  register('expenses:list', ['owner', 'admin'], () => rows('SELECT * FROM expenses ORDER BY id DESC LIMIT 500'))
+  register('expenses:save', ['owner', 'admin'], ({ category, description, amount, paymentMethod: method }) => {
+    db.prepare('INSERT INTO expenses(category,description,amount,payment_method,created_at) VALUES (?,?,?,?,?)')
+      .run(text(category, 'category', 80), text(description, 'description', 250), minor(amount)/100,
+        paymentMethod(method || 'Cash'), now())
+    audit('Expense recorded', `${category}: ${amount}`)
+    return true
+  })
+  register('settings:get', ['owner'], () => Object.fromEntries(rows('SELECT key,value FROM settings').map(item => [item.key, item.value])))
+  register('settings:save', ['owner'], ({ values }) => {
+    if (!values || typeof values !== 'object' || Array.isArray(values)) throw new Error('Invalid settings')
+    const save = db.prepare('INSERT INTO settings(key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value')
+    const tx = db.transaction(() => Object.entries(values).forEach(([key, value]) =>
+      save.run(text(key, 'setting key', 60), text(String(value), 'setting value', 1000))))
+    tx()
+    audit('Settings updated', 'Business settings')
+    return true
+  })
+  register('stock:movements', ['owner', 'admin'], ({ productId }) =>
+    rows(`SELECT * FROM stock_movements WHERE product_id=? ORDER BY id DESC LIMIT 100`, number(productId, 'product id', 1)))
+  register('audit:list', ['owner'], () => rows(`SELECT a.*,u.name user FROM activity_log a LEFT JOIN users u ON u.id=a.user_id
+    ORDER BY a.id DESC LIMIT 200`))
+  registerExtensions({ register, getDb: () => db, getUser: () => activeUser, app, dialog, shell, audit, now, text, number, rows, one, availableStock, reservedStock, canManage, imageData, createSale })
+}
+
+function rendererUrl() {
+  return app.isPackaged || process.env.BISHOP_USE_DIST === '1'
+    ? require('node:url').pathToFileURL(path.join(__dirname, '..', 'dist', 'index.html')).href
+    : 'http://127.0.0.1:5173/'
+}
+
+function createWindow() {
+  const win = new BrowserWindow({
+    width: 1440, height: 920, minWidth: 1050, minHeight: 700,
+    backgroundColor: '#f8fafc',
+    icon: path.join(__dirname, '..', 'dist', 'bishop.ico'),
+    webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true }
+  })
+  mainWindow = win
+  win.webContents.on('will-prevent-unload', event => {
+    const result = dialog.showMessageBoxSync(win, {
+      type: 'warning', title: 'Unsaved changes', message: 'Close BISHOP POS and discard unsaved changes?',
+      buttons: ['Keep working', 'Discard changes'], defaultId: 0, cancelId: 0
+    })
+    if (result === 1) event.preventDefault()
+  })
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  win.webContents.on('will-navigate', (event, url) => {
+    const allowed = url === rendererUrl()
+    if (!allowed) event.preventDefault()
+  })
+  if (!app.isPackaged && process.env.BISHOP_USE_DIST !== '1') win.loadURL('http://127.0.0.1:5173')
+  else win.loadFile(path.join(__dirname, '..', 'dist', 'index.html'))
+}
+
+if (process.argv.includes('--bishop-demo')) {
+  const profile = process.env.BISHOP_TEST_PROFILE || path.join(app.getPath('appData'), 'bishop-pos-demo')
+  if (path.resolve(profile).toLowerCase() === path.resolve(app.getPath('userData')).toLowerCase()) {
+    throw new Error('The demo profile must be separate from the live workspace')
+  }
+  fs.mkdirSync(profile, { recursive: true })
+  app.setPath('userData', profile)
+} else if (process.env.BISHOP_TEST_PROFILE && !app.isPackaged) app.setPath('userData', process.env.BISHOP_TEST_PROFILE)
+else if (app.setPath && app.isPackaged) {
+  const original = app.getPath('userData')
+  const development = path.join(app.getPath('appData'), 'bishop-pos')
+  if (!fs.existsSync(path.join(original, 'bishop-pos.sqlite')) && fs.existsSync(path.join(development, 'bishop-pos.sqlite'))) {
+    app.setPath('userData', development)
+  }
+}
+const singleInstance = app.requestSingleInstanceLock?.() ?? true
+if (!singleInstance) app.quit()
+else app.whenReady().then(async () => {
+  platform = createPlatform({ app, dialog, safeStorage, getDb: () => db, getUser: () => activeUser,
+    setUser: user => { activeUser = user }, audit, now, text, getSql: () => SQL, initialize: initializeDatabase })
+  await initializeDatabase()
+  platform.restoreSession()
+  try { platform.dailyBackup() } catch (error) { console.error('Daily backup failed', error.message) }
+  backupTimer = setInterval(() => {
+    try { platform.dailyBackup() } catch (error) { console.error('Daily backup failed', error.message) }
+    if (platform.lockIfIdle()) mainWindow?.webContents.send('auth:locked')
+  }, 30_000)
+  backupTimer.unref()
+  registerIpc()
+  createWindow()
+  app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow() })
+}).catch(error => {
+  dialog.showErrorBox('BISHOP POS failed to start', error instanceof Error ? error.message : String(error))
+  app.quit()
+})
+app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit() })
+app.on('second-instance', () => { mainWindow?.restore(); mainWindow?.focus() })
+app.on('before-quit', () => { clearInterval(backupTimer); if (db?.open) db.close() })

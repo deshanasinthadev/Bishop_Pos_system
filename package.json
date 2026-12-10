@@ -1,0 +1,71 @@
+{
+  "name": "bishop-pos",
+  "private": true,
+  "description": "Offline point of sale, inventory and repair management for Bishop Technologies",
+  "author": "Bishop Technologies",
+  "version": "1.1.0",
+  "type": "module",
+  "main": "electron/main.cjs",
+  "scripts": {
+    "dev": "concurrently -k \"vite --host 127.0.0.1\" \"wait-on http://127.0.0.1:5173 && electron .\"",
+    "build": "tsc -b && vite build",
+    "lint": "oxlint",
+    "test": "node --test",
+    "test:desktop": "node tests/desktop-smoke.cjs",
+    "test:documents": "node tests/document-smoke.cjs",
+    "preview": "vite preview",
+    "package:win": "npm run build && electron-builder --win nsis"
+  },
+  "dependencies": {
+    "@fontsource-variable/inter": "^5.3.1",
+    "bwip-js": "^4.11.4",
+    "lucide-react": "^0.468.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "read-excel-file": "^9.3.25",
+    "recharts": "^2.15.0",
+    "sql.js": "^1.13.0",
+    "write-excel-file": "4.1.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.1.0",
+    "@types/node": "^26.6.6",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.0",
+    "concurrently": "^9.2.0",
+    "electron": "^45.6.2",
+    "electron-builder": "^26.18.0",
+    "oxlint": "^1.94.0",
+    "typescript": "~7.0.2",
+    "vite": "^8.4.0",
+    "wait-on": "^8.0.4"
+  },
+  "build": {
+    "appId": "lk.bishoptechnologies.pos",
+    "productName": "BISHOP POS",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "electron/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": "nsis",
+      "icon": "public/bishop.ico",
+      "artifactName": "Bishop-POS-Setup.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "BISHOP POS"
+    }
+  },
+  "allowScripts": {
+    "electron@45.6.2": true
+  }
+}

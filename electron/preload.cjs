@@ -1,0 +1,57 @@
+const { contextBridge, ipcRenderer } = require('electron')
+
+const invoke = (channel, payload) => ipcRenderer.invoke(channel, payload)
+const features = new Set([
+  'auth:activity', 'auth:password', 'users:active', 'search:global',
+  'sales:detail', 'sales:return', 'sales:hold', 'sales:held', 'sales:resume', 'sales:discardHold',
+  'repairs:detail', 'repairs:quality', 'repairs:part', 'repairs:payment',
+  'diagnostics:options', 'diagnostics:run', 'diagnostics:save',
+  'quotes:list', 'quotes:detail', 'quotes:save', 'quotes:status', 'quotes:convert',
+  'warranties:list', 'warranties:detail', 'warranties:create', 'warranties:claim',
+  'cash:state', 'cash:open', 'cash:close', 'purchases:payment',
+  'assistant:ask', 'restock:recommend', 'documents:output', 'customers:whatsapp',
+  'spreadsheet:export', 'spreadsheet:import', 'backup:list', 'backup:restore'
+])
+
+contextBridge.exposeInMainWorld('bishop', Object.freeze({
+  request: (channel, payload) => {
+    if (!features.has(channel)) throw new Error('Unsupported application action')
+    return invoke(channel, payload)
+  },
+  onLock: (callback) => {
+    const listener = () => callback()
+    ipcRenderer.on('auth:locked', listener)
+    return () => ipcRenderer.removeListener('auth:locked', listener)
+  },
+  authStatus: () => invoke('auth:status'),
+  setupOwner: (payload) => invoke('auth:setup', payload),
+  login: (payload) => invoke('auth:login', payload),
+  logout: () => invoke('auth:logout'),
+  listUsers: () => invoke('users:list'),
+  createUser: (payload) => invoke('users:create', payload),
+  dashboard: (payload) => invoke('dashboard:summary', payload),
+  listProducts: (payload) => invoke('products:list', payload),
+  saveProduct: (payload) => invoke('products:save', payload),
+  adjustStock: (payload) => invoke('products:adjust', payload),
+  archiveProduct: (payload) => invoke('products:archive', payload),
+  listCustomers: (payload) => invoke('customers:list', payload),
+  saveCustomer: (payload) => invoke('customers:save', payload),
+  listSuppliers: () => invoke('suppliers:list'),
+  saveSupplier: (payload) => invoke('suppliers:save', payload),
+  listPurchases: () => invoke('purchases:list'),
+  createPurchase: (payload) => invoke('purchases:create', payload),
+  listSales: (payload) => invoke('sales:list', payload),
+  createSale: (payload) => invoke('sales:create', payload),
+  listCredits: () => invoke('credits:list'),
+  receiveCredit: (payload) => invoke('credits:receive', payload),
+  listRepairs: (payload) => invoke('repairs:list', payload),
+  saveRepair: (payload) => invoke('repairs:save', payload),
+  listExpenses: () => invoke('expenses:list'),
+  saveExpense: (payload) => invoke('expenses:save', payload),
+  getSettings: () => invoke('settings:get'),
+  saveSettings: (payload) => invoke('settings:save', payload),
+  reportSummary: (payload) => invoke('reports:summary', payload),
+  stockMovements: (payload) => invoke('stock:movements', payload),
+  activityLog: () => invoke('audit:list'),
+  createBackup: () => invoke('backup:create')
+}))
