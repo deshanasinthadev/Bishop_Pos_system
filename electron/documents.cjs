@@ -9,7 +9,7 @@ const date = value => new Intl.DateTimeFormat('en-LK', { dateStyle: 'medium', ti
 
 function registerDocuments(api) {
   const { dialog, shell, register, rows, one, run, tx, required, text, minor, integer, now, audit, manage, service, sales, staff,
-    localDay, getUser, saleDetail, quoteDetail, warrantyDetail, findRepair, repairPaid, report, restock } = api
+    localDay, getUser, auth, saleDetail, quoteDetail, warrantyDetail, findRepair, repairPaid, report, restock } = api
 
   async function document({ kind, id, mode, from, to, budget, revision }) {
     const role = getUser().role
@@ -193,6 +193,7 @@ function registerDocuments(api) {
     return found
   }
   register('spreadsheet:export', manage, async ({ kind, category = '', from, to, budget, template }) => {
+    const userId = getUser().id
     const writeExcel = require('write-excel-file/node').default
     let headers, data
     if (kind === 'inventory') {
@@ -218,11 +219,14 @@ function registerDocuments(api) {
     const result = await dialog.showSaveDialog({ defaultPath: (template ? 'Bishop_POS_Inventory_Template.xlsx' : 'Bishop_POS_Inventory_' + todayStamp + '.xlsx'),
       filters: [{ name: 'Excel workbook', extensions: ['xlsx'] }] })
     if (result.canceled || !result.filePath) return false
-    if (!manage.includes(getUser()?.role)) throw new Error('Manager access required')
-    atomicWrite(result.filePath, await writeExcel([header, ...cells], { sheet: label(kind), columns: headers.map(() => ({ width: 23 })) }).toBuffer())
+    const bytes = await writeExcel([header, ...cells], { sheet: label(kind), columns: headers.map(() => ({ width: 23 })) }).toBuffer()
+    if (getUser()?.id !== userId) throw new Error('Sign in again to continue')
+    auth.requirePassword()
+    atomicWrite(result.filePath, bytes)
     return true
   })
   register('spreadsheet:import', manage, async () => {
+    const userId = getUser().id
     const selection = await dialog.showOpenDialog({ title: 'Import inventory from Excel',
       properties: ['openFile','multiSelections'],
       filters: [{ name: 'Inventory workbooks', extensions: ['xlsx','csv'] }] })
@@ -234,13 +238,14 @@ function registerDocuments(api) {
       message: 'Import the selected inventory workbooks?', detail: 'The updated iPhone workbook is preferred. Existing products and quantities are checked for duplicates; blank values are not used to overwrite stock.',
       buttons: ['Cancel', 'Import products'], defaultId: 0, cancelId: 0 })
     if (confirmation.response !== 1) return null
-    if (!manage.includes(getUser()?.role)) throw new Error('Manager access required')
     const preparedFiles = []
     const importFiles = selection.filePaths.slice().sort((a,b) => {
       const rank = file => /Updated/i.test(file) ? 0 : /iPhone|Accessories/i.test(file) ? 1 : 2
       return rank(a) - rank(b)
     })
     for (const file of importFiles) preparedFiles.push([file, await detectInventoryRows(file)])
+    if (getUser()?.id !== userId) throw new Error('Sign in again to continue')
+    auth.requirePassword()
     return tx(() => {
       let added = 0
       let updated = 0

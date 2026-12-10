@@ -190,6 +190,27 @@ const migrations = [
       PRIMARY KEY(import_id,checksum,worksheet)
     );
     CREATE INDEX idx_import_files_identity ON inventory_import_files(checksum,worksheet,mode);
+  `],
+  [7, `
+    ALTER TABLE users ADD COLUMN email TEXT COLLATE NOCASE;
+    ALTER TABLE users ADD COLUMN pending_email TEXT;
+    ALTER TABLE users ADD COLUMN pin_hash TEXT;
+    ALTER TABLE users ADD COLUMN pin_length INTEGER CHECK(pin_length IN (4,6));
+    ALTER TABLE users ADD COLUMN auto_lock_minutes INTEGER NOT NULL DEFAULT 15 CHECK(auto_lock_minutes IN (0,1,5,10,15,30,60));
+    CREATE UNIQUE INDEX idx_users_email ON users(email) WHERE email IS NOT NULL;
+    DELETE FROM remembered_sessions;
+    ALTER TABLE remembered_sessions ADD COLUMN device_name TEXT NOT NULL DEFAULT '';
+    ALTER TABLE remembered_sessions ADD COLUMN created_at TEXT NOT NULL DEFAULT '';
+    ALTER TABLE remembered_sessions ADD COLUMN last_used_at TEXT NOT NULL DEFAULT '';
+    CREATE INDEX idx_remembered_user ON remembered_sessions(user_id);
+    CREATE TABLE auth_limits (
+      scope TEXT PRIMARY KEY, attempts INTEGER NOT NULL, until_at INTEGER NOT NULL
+    );
+    CREATE TABLE auth_codes (
+      user_id INTEGER NOT NULL REFERENCES users(id), purpose TEXT NOT NULL, email TEXT NOT NULL,
+      code_hash TEXT NOT NULL, expires_at INTEGER NOT NULL, failures INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY(user_id, purpose)
+    );
   `]
 ]
 

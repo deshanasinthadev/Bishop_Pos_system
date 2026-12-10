@@ -1,12 +1,14 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import {
   Activity, Archive, ArrowDownToLine, ArrowLeftRight, BarChart3, Boxes,
   Barcode, Check, ChevronDown, ChevronLeft, ChevronRight, CircleDollarSign, ClipboardCheck, ClipboardList,
-  CreditCard, Database, Eye, EyeOff, FileClock, FileSpreadsheet, FileText, HardDrive, LayoutDashboard, LockKeyhole, LogOut,
+  CreditCard, Database, FileClock, FileSpreadsheet, FileText, HardDrive, LayoutDashboard, LockKeyhole, LogOut,
   Menu, Monitor, Package, Plus, Search, Settings, ShieldCheck, ShoppingBag, BriefcaseBusiness,
   ShoppingCart, Smartphone, Store, Truck, Users, Wrench, X, Zap
 } from 'lucide-react'
-import type { Customer, FeaturePage, Product, Repair, Role, Sale, SearchHit, Summary, User } from './types'
+import type { AccountSecurity, AuthStatus, Customer, FeaturePage, Product, Repair, Role, Sale, SearchHit, SignInChallenge, Summary, User } from './types'
+import { AuthScreen } from './Auth'
+import { AccountSettings, VerifyPassword, type AccountMode } from './AccountSecurity'
 import { ActivityPage, Assistant, BackupPage, CashRegisterPage, InvoiceDialog, QuotesPage, RestockPage, SearchDialog, WarrantiesPage } from './Business'
 import { DiagnosticsPage, RepairBoard, RepairWorkspace } from './Service'
 import { devices, methods, repairStatuses } from './repair-options'
@@ -33,10 +35,10 @@ const input = (form: HTMLFormElement, name: string) => new FormData(form).get(na
 
 function App() {
   const [user, setUser] = useState<User | null>(null)
-  const [needsSetup, setNeedsSetup] = useState(false)
-  const [version, setVersion] = useState('')
-  const [rememberAvailable, setRememberAvailable] = useState(false)
-  const [showPassword, setShowPassword] = useState(false)
+  const [authConfig, setAuthConfig] = useState<Pick<AuthStatus, 'needsSetup' | 'version' | 'rememberAvailable' | 'emailAvailable'>>({
+    needsSetup: false, version: '', rememberAvailable: false, emailAvailable: false
+  })
+  const [challenge, setChallenge] = useState<SignInChallenge | null>(null)
   const [booting, setBooting] = useState(true)
   const [page, setPage] = useState<PageId>('dashboard')
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem('bishop-sidebar-collapsed') === 'true')
@@ -53,10 +55,13 @@ function App() {
   const [invoiceId, setInvoiceId] = useState<number | null>(null)
   const [repairId, setRepairId] = useState<number | null>(null)
   const [quoteStart, setQuoteStart] = useState<Repair | true | null>(null)
-  const [profileOpen, setProfileOpen] = useState(false)
+  const [accountMode, setAccountMode] = useState<AccountMode | null>(null)
+  const [verifyPassword, setVerifyPassword] = useState(false)
+  const [passwordVerification, setPasswordVerification] = useState(0)
   const [settingsDirty, setSettingsDirty] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const requestInFlight = useRef(false)
+  const authGeneration = useRef(0)
   const checkoutKey = useRef('')
   const noticeTimer = useRef<number>(0)
   const [summary, setSummary] = useState<Summary | null>(null)
@@ -90,34 +95,45 @@ function App() {
 
   useEffect(() => {
     window.bishop.authStatus().then(result => {
-      setNeedsSetup(result.needsSetup)
+      setAuthConfig(result)
       setUser(result.user)
-      setVersion(result.version)
-      setRememberAvailable(result.rememberAvailable)
+      setChallenge(result.challenge)
     }).catch(fail).finally(() => setBooting(false))
   }, [])
 
   const endSession = useCallback(() => {
+    authGeneration.current++
     setUser(null); setPage('dashboard'); setSearch(''); setSummary(null); setCart([]); setCustomerId('')
+    setChallenge(null); setError(''); setNotice(''); setVerifyPassword(false)
     setPaymentAmount(''); setInvoiceDiscount(0); setServiceCharge(0); setHeldId(null); setPaymentMethod('Cash')
-    setDialog(null); setRepairId(null); setInvoiceId(null); setGlobalOpen(false); setProfileOpen(false); setQuoteStart(null)
+    setDialog(null); setRepairId(null); setInvoiceId(null); setGlobalOpen(false); setAccountMode(null); setQuoteStart(null)
     setProducts([]); setCustomers([]); setSales([]); setRepairs([]); setSuppliers([]); setPurchases([]); setCredits([])
     setStaff([]); setExpenses([]); setReport({}); setSettings({}); setSettingsDirty(false); checkoutKey.current = ''
   }, [])
 
+  const showLock = useCallback((locked: SignInChallenge | null) => {
+    if (!locked) { endSession(); return }
+    authGeneration.current++
+    setChallenge(locked)
+    setAccountMode(null)
+    setVerifyPassword(false)
+  }, [endSession])
+
+  useEffect(() => window.bishop.onLock(showLock), [showLock])
+  useEffect(() => window.bishop.onPasswordRequired(() => setVerifyPassword(true)), [])
+
   useEffect(() => {
-    if (!user) return
+    if (!user || challenge) return
     let timestamp = 0
-    const unsubscribe = window.bishop.onLock(endSession)
     const activity = () => {
-      if (Date.now() - timestamp < 30_000) return
+      if (Date.now() - timestamp < 3_000) return
       timestamp = Date.now()
-      void window.bishop.request<boolean>('auth:activity').then(active => { if (!active) endSession() }).catch(fail)
+      void window.bishop.request<boolean>('auth:activity').catch(fail)
     }
-    window.addEventListener('pointerdown', activity)
-    window.addEventListener('keydown', activity)
-    return () => { unsubscribe(); window.removeEventListener('pointerdown', activity); window.removeEventListener('keydown', activity) }
-  }, [user, endSession])
+    const events = ['pointerdown', 'pointermove', 'keydown', 'wheel'] as const
+    events.forEach(name => window.addEventListener(name, activity, { passive: true }))
+    return () => events.forEach(name => window.removeEventListener(name, activity))
+  }, [user, challenge])
   useEffect(() => { localStorage.setItem('bishop-sidebar-collapsed', String(collapsed)) }, [collapsed])
   useEffect(() => { localStorage.setItem('bishop-sidebar-groups', JSON.stringify(closedGroups)) }, [closedGroups])
   useEffect(() => {
@@ -191,7 +207,7 @@ function App() {
 
   useEffect(() => {
     const handleKeys = (event: KeyboardEvent) => {
-      if (!user || event.repeat || document.querySelector('dialog[open]')) return
+      if (!user || challenge || event.repeat || document.querySelector('dialog[open]')) return
       const key = event.key.toLowerCase()
       if ((event.ctrlKey || event.metaKey) && key === 'k') { event.preventDefault(); setGlobalOpen(true) }
       if (event.key === 'F2' && user.role !== 'technician') { event.preventDefault(); navigate('pos') }
@@ -209,22 +225,30 @@ function App() {
     }
     window.addEventListener('keydown', handleKeys)
     return () => window.removeEventListener('keydown', handleKeys)
-  }, [user, page, navigate, openRepairForm])
+  }, [user, challenge, page, navigate, openRepairForm])
 
-  async function submitAuth(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    const form = event.currentTarget
-    setLoading(true)
-    try {
-      const signedIn = needsSetup
-        ? await window.bishop.setupOwner({ name: input(form, 'name'), username: input(form, 'username'), password: input(form, 'password') })
-        : await window.bishop.login({ username: input(form, 'username'), password: input(form, 'password'), remember: input(form, 'remember') === 'on' })
-      setUser(signedIn)
-      setNeedsSetup(false)
-      setShowPassword(false)
-      setError('')
-    } catch (reason) { fail(reason) }
-    finally { setLoading(false) }
+  function signedIn(signedUser: User, resetPin: boolean, passwordLogin: boolean) {
+    const generation = ++authGeneration.current
+    setUser(previous => previous?.id === signedUser.id && previous.role === signedUser.role ? previous : signedUser)
+    setChallenge(null)
+    setAuthConfig(current => ({ ...current, needsSetup: false }))
+    setError('')
+    if (resetPin) setAccountMode('recoverPin')
+    else if (passwordLogin && !user && authConfig.rememberAvailable) {
+      void window.bishop.request<AccountSecurity>('auth:settings').then(settings => {
+        if (authGeneration.current === generation && !settings.pinLength) setAccountMode('enroll')
+      }).catch(fail)
+    }
+  }
+
+  function confirmSignOut() {
+    const hasUnsavedWork = challenge?.workspaceLocked || cart.length > 0 || serviceCharge > 0 || settingsDirty || document.querySelector('dialog[open][data-unsaved]')
+    return !hasUnsavedWork || window.confirm('Sign out and discard any unsaved work?')
+  }
+
+  async function signOut() {
+    if (!confirmSignOut()) return
+    try { await window.bishop.logout(); endSession() } catch (reason) { fail(reason) }
   }
 
   async function action(work: () => Promise<unknown>, message: string) {
@@ -290,35 +314,13 @@ function App() {
   }
 
   if (booting) return <div className="splash"><div className="brand-mark"><Store size={21} /></div><span>Opening your workspace…</span></div>
-  if (!user) return (
-    <div className="auth-page">
-      <aside className="auth-branding"><div className="auth-brand-header"><div className="brand-mark"><Store size={24} /></div><div><strong>BISHOP POS</strong><small>Bishop Technologies</small></div></div>
-        <div className="auth-brand-copy"><h2>Sales, stock and repairs in one workspace.</h2><ul>
-          <li><ShoppingCart size={18} /> Point of sale and invoices</li><li><Boxes size={18} /> Inventory and purchasing</li><li><Wrench size={18} /> Repair jobs and warranties</li>
-        </ul></div><span className="auth-local"><span className="online-dot" /> Offline workspace</span>
-      </aside>
-      <div className="auth-card">
-        <span className="eyebrow">BISHOP TECHNOLOGIES</span>
-        <h1>{needsSetup ? 'Set up your business' : 'Welcome back'}</h1>
-        <p>{needsSetup ? 'Create a secure owner account to get started.' : 'Sign in to your local POS workspace.'}</p>
-        <form onSubmit={submitAuth} className="stack-form">
-          {needsSetup && <Field label="Your name" name="name" required autoComplete="name" />}
-          <Field label="Username" name="username" required autoFocus={!needsSetup} autoComplete="username" maxLength={50} />
-          <div className="password-control"><Field label="Password" name="password" type={showPassword ? 'text' : 'password'} required minLength={needsSetup ? 10 : 1} maxLength={256} autoComplete={needsSetup ? 'new-password' : 'current-password'} />
-            <button type="button" className="icon-button" onClick={() => setShowPassword(!showPassword)} aria-label={showPassword ? 'Hide password' : 'Show password'}>{showPassword ? <EyeOff size={18} /> : <Eye size={18} />}</button></div>
-          {needsSetup ? <small className="form-hint">Use at least 10 characters.</small> : <label className="checkbox-field"><input type="checkbox" name="remember" disabled={!rememberAvailable} /> Remember me on this device</label>}
-          <InlineError message={error} />
-          <button className="button primary wide" disabled={loading}>{loading ? 'Please wait…' : needsSetup ? 'Create owner account' : 'Sign in'} <ChevronRight size={16} /></button>
-        </form>
-        <div className="local-note"><LockKeyhole size={15} /> Local sign-in <span>·</span> Version {version || '1.0.0'}</div>
-      </div>
-    </div>
-  )
+  const authScreen = <AuthScreen config={authConfig} challenge={challenge} onSignedIn={signedIn} onSignOut={signOut} />
+  if (!user) return authScreen
 
   const activeTitle = navigation.flatMap(group => group.items).find(item => item.id === page)?.label || 'BISHOP POS'
 
-  return (
-    <div className={`app-shell ${collapsed ? 'is-collapsed' : ''} ${mobileOpen ? 'mobile-open' : ''}`}>
+  return <>
+    <div inert={Boolean(challenge)} className={`app-shell ${collapsed ? 'is-collapsed' : ''} ${mobileOpen ? 'mobile-open' : ''} ${challenge ? 'workspace-locked' : ''}`}>
       <aside className="sidebar">
         <div className="brand">
           <div className="brand-mark"><Store size={20} /></div>
@@ -335,14 +337,11 @@ function App() {
         </div>
         <div className="sidebar-bottom">
           <div className="offline-indicator"><span className="online-dot" />{!collapsed && 'Local database ready'}</div>
-          <button className="user-card" title="Account and password" onClick={() => setProfileOpen(true)}>
+          <button className="user-card" title="Account settings" onClick={() => setAccountMode('settings')}>
             <div className="avatar">{user.name.slice(0, 1).toUpperCase()}</div>
             {!collapsed && <div className="user-meta"><strong>{user.name}</strong><small>{user.role}</small></div>}
           </button>
-          <button className="nav-item logout-button" title="Sign out" onClick={async () => {
-            if (cart.length && !window.confirm('Sign out and discard the current sale?')) return
-            try { await window.bishop.logout(); endSession() } catch (reason) { fail(reason) }
-          }}><LogOut size={17} /><span>Sign out</span></button>
+          <button className="nav-item logout-button" title="Sign out" onClick={() => void signOut()}><LogOut size={17} /><span>Sign out</span></button>
         </div>
       </aside>
 
@@ -352,7 +351,10 @@ function App() {
             <button className="desktop-menu icon-button" onClick={() => setCollapsed(!collapsed)} aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} title="Toggle sidebar">{collapsed ? <ChevronRight size={18} /> : <ChevronLeft size={18} />}</button><span>{activeTitle}</span></div>
           <div className="topbar-actions">
             <button type="button" className="search-box global-trigger" onClick={() => setGlobalOpen(true)}><Search size={17} /><span>Search workspace</span><kbd>Ctrl K</kbd></button>
-            <button className="top-user" title="Account and password" aria-label="Account and password" onClick={() => setProfileOpen(true)}><span>{user.name.slice(0, 1).toUpperCase()}</span></button>
+            <button className="button secondary screen-lock-button" title="Lock Screen" aria-label="Lock Screen" onClick={() => {
+              void window.bishop.request<SignInChallenge>('auth:lock').then(showLock).catch(fail)
+            }}><LockKeyhole size={16} /><span>Lock Screen</span></button>
+            <button className="top-user" title="Account settings" aria-label="Account settings" onClick={() => setAccountMode('settings')}><span>{user.name.slice(0, 1).toUpperCase()}</span></button>
           </div>
         </header>
         <div className="workspace">
@@ -389,7 +391,7 @@ function App() {
           {page === 'warranties' && <WarrantiesPage role={user.role} />}
           {page === 'restock' && <RestockPage />}
           {page === 'cash' && <CashRegisterPage />}
-          {page === 'activity' && <ActivityPage />}
+          {page === 'activity' && <ActivityPage key={passwordVerification} />}
           {page === 'suppliers' && <SuppliersPage suppliers={suppliers} onAdd={() => setDialog({ kind: 'supplier' })} onEdit={item => setDialog({ kind: 'supplier', item })} />}
           {page === 'purchases' && <PurchasesPage purchases={purchases} onAdd={() => setDialog({ kind: 'purchase' })} onPay={item => setDialog({ kind: 'supplierPayment', item })} />}
           {page === 'credits' && <CreditsPage credits={credits} onPay={item => item.kind === 'Repair' ? setRepairId(Number(item.id)) : setDialog({ kind: 'creditPayment', item })} />}
@@ -400,7 +402,7 @@ function App() {
           {page === 'reports' && <ReportsPage report={report} from={dateFrom} to={dateTo} setFrom={setDateFrom} setTo={setDateTo} />}
           {page === 'settings' && Object.keys(settings).length > 0 && <SettingsPage key={JSON.stringify(settings)} settings={settings}
             onDirty={() => setSettingsDirty(true)} onSave={async values => { if (await action(() => window.bishop.saveSettings({ values }), 'Settings saved')) setSettingsDirty(false) }} />}
-          {page === 'backup' && <BackupPage onRestored={endSession} />}
+          {page === 'backup' && <BackupPage key={passwordVerification} onRestored={endSession} />}
         </div>
       </main>
       {globalOpen && <SearchDialog onClose={() => setGlobalOpen(false)} onChoose={chooseSearch} />}
@@ -408,9 +410,8 @@ function App() {
       {repairId !== null && <RepairWorkspace id={repairId} role={user.role} startTab={page === 'quality' ? 'Quality' : page === 'credits' ? 'Payments' : undefined}
         onClose={() => setRepairId(null)} onChanged={() => void refresh()} onEdit={item => { setRepairId(null); void openRepairForm(item) }}
         onQuote={item => { setRepairId(null); navigate('quotes'); setQuoteStart(item) }} />}
-      {profileOpen && <ProfileDialog user={user} onClose={() => setProfileOpen(false)} onSave={values => action(async () => {
-        await window.bishop.request('auth:password', values); setProfileOpen(false)
-      }, 'Password changed')} error={error} busy={submitting} />}
+      {accountMode && !challenge && <AccountSettings key={accountMode} user={user} mode={accountMode} close={() => setAccountMode(null)}
+        onPinSaved={() => { setAccountMode(null); notify('Security PIN saved') }} confirmLogout={confirmSignOut} onLogout={endSession} />}
       {dialog && <RecordDialog dialog={dialog} onClose={() => setDialog(null)} customers={customers} products={products} suppliers={suppliers} role={user.role} error={error} busy={submitting} onSave={async (kind, values) => {
         if (kind === 'product') await action(() => window.bishop.saveProduct(values), 'Product saved')
         if (kind === 'adjust') await action(() => window.bishop.adjustStock({ id: Number(values.id), delta: Number(values.delta), reason: asString(values.reason) }), 'Stock adjusted')
@@ -426,15 +427,33 @@ function App() {
           saleId: Number(values.saleId), amount: Number(values.amount), method: asString(values.method)
         }), 'Credit payment recorded')
         if (kind === 'staff' && (values.role === 'cashier' || values.role === 'technician' || values.role === 'admin')) await action(() => window.bishop.createUser({
-          name: asString(values.name), username: asString(values.username), password: asString(values.password), role: values.role as Role
+          name: asString(values.name), username: asString(values.username), password: asString(values.password), role: values.role as Role, email: asString(values.email)
         }), 'Staff account created')
         if (kind === 'expense') await action(() => window.bishop.saveExpense(values), 'Expense recorded')
         if (kind === 'repair') await action(() => window.bishop.saveRepair(values), 'Repair saved')
       }} />}
       <Assistant role={user.role} />
+      {verifyPassword && !challenge && <VerifyPassword close={() => setVerifyPassword(false)} verified={() => {
+        setVerifyPassword(false)
+        setPasswordVerification(value => value + 1)
+        setError('')
+        void refresh()
+        notify('Password verified')
+      }} />}
       {notice && <div className="toast" role="status"><span className="toast-check"><Check size={15} /></span>{notice}<button onClick={() => setNotice('')} aria-label="Dismiss notification"><X size={15} /></button></div>}
     </div>
-  )
+    {challenge && <WorkspaceLock>{authScreen}</WorkspaceLock>}
+  </>
+}
+
+function WorkspaceLock({ children }: { children: ReactNode }) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  useLayoutEffect(() => {
+    const element = dialog.current
+    element?.showModal()
+    return () => element?.close()
+  }, [])
+  return <dialog ref={dialog} className="workspace-lock" aria-label="Workspace locked" onCancel={event => event.preventDefault()}>{children}</dialog>
 }
 
 function PageHeading({ title, description, action }: { title: string; description: string; action?: ReactNode }) {
@@ -709,23 +728,6 @@ function SettingsPage({ settings, onSave, onDirty }: { settings: Record<string, 
   </>
 }
 
-function ProfileDialog({ user, onClose, onSave, error, busy }: {
-  user: User; onClose: () => void; onSave: (values: RecordValue) => void; error: string; busy: boolean
-}) {
-  const [validation, setValidation] = useState('')
-  return <Modal title={user.name} onClose={onClose}><p className="muted">{user.username} ? {user.role}</p>
-    <form className="feature-form" data-dirty onSubmit={event => {
-      event.preventDefault(); const values = formValues(event)
-      if (values.password !== values.confirm) { setValidation('The new passwords must match'); return }
-      setValidation(''); onSave({ current: values.current, password: values.password })
-    }}>
-      <Field label="Current password" name="current" type="password" required autoComplete="current-password" />
-      <Field label="New password" name="password" type="password" minLength={10} maxLength={256} required autoComplete="new-password" />
-      <Field label="Confirm new password" name="confirm" type="password" minLength={10} maxLength={256} required autoComplete="new-password" />
-      <InlineError message={validation || error} /><Save busy={busy}>Change password</Save>
-    </form></Modal>
-}
-
 function RecordDialog({ dialog, onClose, onSave, customers, products, suppliers, role, error, busy }: {
   dialog: { kind: string; item?: RecordValue }; onClose: () => void; onSave: (kind: string, values: RecordValue) => void
   customers: Customer[]; products: Product[]; suppliers: RecordValue[]; role: Role; error: string; busy: boolean
@@ -803,6 +805,7 @@ function RecordDialog({ dialog, onClose, onSave, customers, products, suppliers,
       {kind === 'staff' && <div className="form-grid">
         <FormField label="Staff name" name="name" autoFocus required />
         <FormField label="Username" name="username" minLength={3} maxLength={50} required />
+        <FormField label="Recovery email (optional)" name="email" type="email" maxLength={254} />
         <Select label="Role" name="role" options={[{ value: 'cashier', label: 'Cashier' },{ value: 'technician', label: 'Technician' },{ value: 'admin', label: 'Admin' }]} />
         <FormField label="Temporary password" name="password" type="password" autoComplete="new-password" required minLength={10} maxLength={256} />
       </div>}

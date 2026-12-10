@@ -11,6 +11,7 @@ const executable = process.argv[2] ? path.resolve(process.argv[2]) : require('el
 const profile = process.argv[2] ? '--bishop-demo' : null
 const screenshots = process.env.BISHOP_SCREENSHOTS
 const password = 'isolated-desktop-smoke-password'
+const pin = '024689'
 
 async function waitFor(check, message, timeout = 30_000) {
   const deadline = Date.now() + timeout
@@ -85,7 +86,7 @@ async function openApp(dataDir) {
       return response.result.value
     }
     const click = (text, query = 'button') => evaluate(`(() => { const button = [...document.querySelectorAll(${JSON.stringify(query)})].find(el => el.textContent.trim() === ${JSON.stringify(text)}); if (!button || button.disabled) return false; button.click(); return true })()`)
-    const heading = expected => waitFor(() => evaluate(`document.querySelector('h1')?.textContent === ${JSON.stringify(expected)}`), 'Expected heading ' + expected)
+    const heading = expected => waitFor(() => evaluate(`(document.querySelector('.workspace-lock[open] h1') || document.querySelector('h1'))?.textContent === ${JSON.stringify(expected)}`), 'Expected heading ' + expected)
     const capture = async name => {
       if (!screenshots) return
       await delay(190)
@@ -100,6 +101,16 @@ async function openApp(dataDir) {
   } catch (error) {
     await close()
     throw new Error(error.message + '\n' + output, { cause: error })
+  }
+}
+
+async function enterPin(desktop, value, useKeypad) {
+  for (const key of value) {
+    if (useKeypad) assert.equal(await desktop.click(key, '.pin-keypad button'), true)
+    else {
+      await desktop.command('Input.dispatchKeyEvent', { type: 'keyDown', key, code: 'Digit' + key, windowsVirtualKeyCode: Number(key) + 48 })
+      await desktop.command('Input.dispatchKeyEvent', { type: 'keyUp', key, code: 'Digit' + key, windowsVirtualKeyCode: Number(key) + 48 })
+    }
   }
 }
 
@@ -129,6 +140,19 @@ async function main() {
     assert.equal(await desktop.evaluate('document.querySelector("input[name=password]").type'), 'text')
     assert.equal(await desktop.click('Sign in'), true)
     await desktop.heading('Dashboard')
+    await waitFor(() => desktop.evaluate('Boolean(document.querySelector("dialog[open] input[name=pin]"))'), 'PIN setup did not open')
+    await desktop.evaluate(`(() => {
+      const select = document.querySelector('dialog[open] select')
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(select, '6')
+      select.dispatchEvent(new Event('change', { bubbles: true }))
+      document.querySelector('dialog[open] input[name=pin]').value = '${pin}'
+      document.querySelector('dialog[open] input[name=confirm]').value = '024688'
+    })()`)
+    assert.equal(await desktop.click('Save PIN', 'dialog[open] button'), true)
+    await waitFor(() => desktop.evaluate('document.querySelector("dialog[open]")?.textContent.includes("The PINs must match")'), 'PIN confirmation was not validated')
+    await desktop.evaluate(`document.querySelector('dialog[open] input[name=confirm]').value = '${pin}'`)
+    assert.equal(await desktop.click('Save PIN', 'dialog[open] button'), true)
+    await waitFor(() => desktop.evaluate('!document.querySelector("dialog[open]")'), 'PIN setup did not finish')
     await desktop.command('Network.enable')
     await desktop.command('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: -1, uploadThroughput: -1 })
     await desktop.evaluate(`(async () => {
@@ -168,10 +192,24 @@ async function main() {
     await desktop.command('Input.dispatchKeyEvent', { type: 'keyDown', key: 'F8', code: 'F8', windowsVirtualKeyCode: 119 })
     await desktop.command('Input.dispatchKeyEvent', { type: 'keyUp', key: 'F8', code: 'F8', windowsVirtualKeyCode: 119 })
     await waitFor(() => desktop.evaluate('document.querySelector("dialog[open] h2")?.textContent === "Confirm payment"'), 'F8 did not open checkout review')
+    const paymentBefore = await desktop.evaluate('document.querySelector("dialog[open]").textContent')
+    await desktop.evaluate("window.bishop.request('auth:lock')")
+    await desktop.heading('Welcome back, Desktop QA')
+    assert.equal(await desktop.evaluate('getComputedStyle(document.querySelector(".workspace-locked dialog")).visibility'), 'hidden')
+    assert.equal(await desktop.evaluate(`window.bishop.listSales({ search: '' }).then(() => false, error => /sign in/i.test(error.message))`), true)
+    await enterPin(desktop, pin, false)
+    await desktop.heading('Point of Sale')
+    assert.equal(await desktop.evaluate('document.querySelector("dialog[open]").textContent'), paymentBefore)
     assert.equal((await desktop.evaluate('window.bishop.listSales({ search: "" })')).length, 0)
     assert.equal(await desktop.click('Complete sale', 'dialog button'), true)
     await waitFor(() => desktop.evaluate('document.querySelector("dialog[open] h2")?.textContent?.startsWith("BTP-")'), 'Invoice did not open')
     await desktop.capture('04-invoice')
+    const invoiceBefore = await desktop.evaluate('document.querySelector("dialog[open] h2").textContent')
+    await desktop.evaluate("window.bishop.request('auth:lock')")
+    await desktop.heading('Welcome back, Desktop QA')
+    await enterPin(desktop, pin, true)
+    await desktop.heading('Point of Sale')
+    assert.equal(await desktop.evaluate('document.querySelector("dialog[open] h2").textContent'), invoiceBefore)
     assert.equal(await desktop.evaluate('document.querySelector("dialog [aria-label=\'Close dialog\']").click(); true'), true)
     assert.equal(await desktop.click('Repair Jobs', '.nav-item'), true)
     await waitFor(() => desktop.evaluate('Boolean(document.querySelector(".table-wrap tbody .text-button"))'), 'Repairs did not load')
@@ -192,15 +230,32 @@ async function main() {
     await desktop.close()
 
     desktop = await openApp(folder)
-    try { await desktop.heading('Dashboard') } catch (error) {
-      await desktop.capture('restart-failure')
-      console.error(await desktop.evaluate('window.bishop.authStatus()'))
-      throw error
-    }
+    await desktop.heading('Welcome back, Desktop QA')
+    await desktop.capture('08-pin')
+    await enterPin(desktop, pin, true)
+    await desktop.heading('Dashboard')
+    assert.equal(await desktop.click('Staff Management', '.nav-item'), true)
+    await waitFor(() => desktop.evaluate('document.querySelector("dialog[open] h2")?.textContent === "Verify your password"'), 'Sensitive action did not request the password')
+    await desktop.evaluate(`document.querySelector('dialog[open] input[name=password]').value = ${JSON.stringify(password)}`)
+    assert.equal(await desktop.click('Verify password', 'dialog[open] button'), true)
+    await waitFor(() => desktop.evaluate('document.querySelector("tbody")?.textContent.includes("Desktop QA")'), 'Staff Management did not reload after verification')
+    assert.equal(await desktop.click('Lock Screen'), true)
+    await desktop.heading('Welcome back, Desktop QA')
+    assert.equal(await desktop.click('Forgot PIN?'), true)
+    await desktop.heading('Unlock your workspace')
+    await desktop.evaluate(`document.querySelector('.workspace-lock input[name=password]').value = ${JSON.stringify(password)}`)
+    assert.equal(await desktop.click('Unlock with password'), true)
+    await waitFor(() => desktop.evaluate('document.querySelector("dialog[open] h2")?.textContent === "Change PIN"'), 'Forgot PIN did not reach PIN replacement')
+    assert.equal(await desktop.evaluate('document.querySelector("dialog[open] [aria-label=\'Close dialog\']").click(); true'), true)
     assert.equal((await desktop.evaluate('window.bishop.listSales({ search: "" })')).length, 1)
     assert.equal(await desktop.click('Sign out', '.logout-button'), true)
     await desktop.heading('Welcome back')
-    await desktop.capture('08-login')
+    await desktop.command('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true })
+    assert.equal(await desktop.evaluate('document.documentElement.scrollWidth > window.innerWidth'), false)
+    await desktop.capture('09-mobile-login')
+    assert.equal(await desktop.click('Forgot Password?'), true)
+    await desktop.heading('Forgot your password?')
+    await desktop.capture('10-mobile-recovery')
     await desktop.close()
     desktop = await openApp(folder)
     await desktop.heading('Welcome back')
@@ -209,7 +264,7 @@ async function main() {
     await desktop.close()
     desktop = await openApp(folder)
     await desktop.heading('Welcome back')
-    console.log('Desktop smoke passed: 22 pages, checkout, repair board and checklist, assistant, session restart, logout and non-remembered sign-in')
+    console.log('Desktop smoke passed: 22 pages, checkout and invoice preservation, six-digit PIN enrollment, keyboard and keypad unlock, PIN recovery, password verification, mobile sign-in and logout')
   } finally {
     await desktop?.close()
     await fs.rm(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 150 })

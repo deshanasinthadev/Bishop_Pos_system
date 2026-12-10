@@ -2,7 +2,10 @@ const { contextBridge, ipcRenderer } = require('electron')
 
 const invoke = (channel, payload) => ipcRenderer.invoke(channel, payload)
 const features = new Set([
-  'auth:activity', 'auth:password', 'users:active', 'search:global',
+  'auth:activity', 'auth:password', 'auth:lock', 'auth:pinUnlock', 'auth:pinSet', 'auth:pinRemove',
+  'auth:reauthenticate', 'auth:settings', 'auth:autoLock', 'auth:deviceTrust', 'auth:deviceRemove',
+  'auth:logoutAll', 'auth:emailSend', 'auth:emailVerify', 'auth:resetSend', 'auth:resetPassword',
+  'users:active', 'search:global',
   'sales:detail', 'sales:return', 'sales:hold', 'sales:held', 'sales:resume', 'sales:discardHold',
   'repairs:detail', 'repairs:quality', 'repairs:part', 'repairs:payment',
   'diagnostics:options', 'diagnostics:run', 'diagnostics:save',
@@ -19,9 +22,14 @@ contextBridge.exposeInMainWorld('bishop', Object.freeze({
     return invoke(channel, payload)
   },
   onLock: (callback) => {
-    const listener = () => callback()
+    const listener = (_event, challenge) => callback(challenge)
     ipcRenderer.on('auth:locked', listener)
     return () => ipcRenderer.removeListener('auth:locked', listener)
+  },
+  onPasswordRequired: (callback) => {
+    const listener = () => callback()
+    ipcRenderer.on('auth:password-required', listener)
+    return () => ipcRenderer.removeListener('auth:password-required', listener)
   },
   authStatus: () => invoke('auth:status'),
   setupOwner: (payload) => invoke('auth:setup', payload),

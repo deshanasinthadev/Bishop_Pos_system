@@ -6,15 +6,35 @@ BISHOP POS is the local desktop workspace for Bishop Technologies. It uses Elect
 
 Install with [Bishop-POS-Setup.exe](release/Bishop-POS-Setup.exe). Close any running copy of BISHOP POS before upgrading. The installer is unsigned.
 
-On an empty workspace, create the owner account with a password of at least 10 characters. Existing profiles continue to use their original credentials and database. The owner can add admin, cashier and technician accounts from Staff Management.
+On an empty workspace, create the owner account with a password of at least 10 characters. Existing users keep their passwords and records and sign in once after the upgrade. The owner can add admin, cashier and technician accounts from Staff Management.
 
-Remember Me uses Electron's operating-system-backed credential storage and a revocable seven-day token. Signing out revokes the token. Fifteen minutes of inactivity locks the workspace and requires a fresh sign-in. Ordinary sign-in lasts for the application session.
+### Sign-in and screen lock
+
+- After signing in with a password, create a four- or six-digit PIN. Select **Remember me** on a terminal you trust to unlock with that PIN when the app reopens. Trust lasts seven days and uses the operating system's encrypted device storage. Five consecutive incorrect PIN entries block PIN attempts for five minutes. The account password can still unlock the workspace.
+- Select **Lock Screen** in the top bar to keep the current sale, invoice, and open forms in place. The default inactivity timeout is 15 minutes. **Account Settings** lets each user change the timeout, manage trusted devices, change their password or PIN, and sign out everywhere in this workspace. Use **Forgot PIN?** to authenticate with your password and replace the PIN.
+- Staff and business permissions still apply. Sensitive administrative actions also require password verification within the last ten minutes. Password changes and resets revoke trusted devices. Disabling a staff account revokes its device trust and pending recovery codes.
+
+### Password recovery email
+
+Password recovery uses a single-use, 10-digit email code that expires in 15 minutes. Users verify their recovery address in **Account Settings → Recovery Email** before using **Forgot Password?**. A verified address can also be used to sign in. Sales, inventory, repairs, password sign-in and PIN unlock continue to work offline.
+
+Configure the app process with an existing SMTP relay or mailbox that permits authenticated SMTP. The sender must be authorized by that provider. Recovery email needs internet access or connectivity to the configured mail relay. BISHOP POS uses [TLS-protected SMTP](https://nodemailer.com/smtp/) and validates the relay's certificate.
+
+| Environment variable | Value |
+| --- | --- |
+| `BISHOP_SMTP_HOST` | The provider's SMTP hostname |
+| `BISHOP_SMTP_PORT` | `587` for STARTTLS by default, or `465` for implicit TLS |
+| `BISHOP_SMTP_FROM` | Authorized sender address |
+| `BISHOP_SMTP_USER` | Provider username, when authentication is required |
+| `BISHOP_SMTP_PASSWORD` | Provider-issued app password or SMTP credential, when authentication is required |
+
+Set these variables in the environment that launches BISHOP POS and restart the app. Supply credentials through your terminal's managed launch environment. Keep them out of the repository and SQLite backups. You can confirm delivery by sending and verifying a code from Account Settings.
 
 ## Data and backups
 
 The application stores its database in the Windows user profile. The packaged application reuses the existing development profile if its own application profile has no database. Migrations snapshot and validate the existing database before adding new tables, indexes or columns. Backup & Restore saves verified daily snapshots locally and can write a copy to an external drive.
 
-Restore checks the SQLite database and schema, asks for confirmation, saves a pre-restore snapshot and ends the active session. It replaces the workspace with the selected snapshot, including its accounts and settings.
+Restore checks the SQLite database and schema, asks for confirmation, saves a pre-restore snapshot and ends the active session. It replaces the workspace with the selected snapshot, including its accounts and settings. Restoring a backup clears saved device trust and pending verification codes.
 
 To start with a separate empty workspace, launch the executable with `--bishop-demo`. This uses the `bishop-pos-demo` user profile directory. Data entered there does not enter the business workspace.
 

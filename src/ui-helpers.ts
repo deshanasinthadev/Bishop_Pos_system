@@ -22,7 +22,7 @@ export function useWork() {
     try { await work() } catch (reason) { setError(messageOf(reason)) }
     finally { running.current = false; setBusy(false) }
   }, [])
-  return { error, busy, perform }
+  return { error, busy, perform, clearError: () => setError('') }
 }
 
 export async function readPhoto(file: File, maxDimension = 1000) {

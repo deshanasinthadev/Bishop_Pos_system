@@ -73,7 +73,7 @@ function registerExtensions(context) {
     if (typeof active !== 'boolean') throw new Error('Invalid account status')
     const changed = run("UPDATE users SET active=? WHERE id=? AND role<>'owner'", Number(active), userId)
     if (!changed.changes) throw new Error('Staff account not found')
-    if (!active) run('DELETE FROM remembered_sessions WHERE user_id=?', userId)
+    if (!active) context.auth.revokeAccount(userId)
     audit(active ? 'Staff account enabled' : 'Staff account disabled', String(userId))
     return true
   }))

@@ -1,18 +1,21 @@
-const { app, BrowserWindow, ipcMain, dialog, safeStorage, shell } = require('electron')
+const { app, BrowserWindow, ipcMain, dialog, safeStorage, shell, powerMonitor } = require('electron')
 const path = require('node:path')
 const fs = require('node:fs')
 const crypto = require('node:crypto')
 const initSqlJs = require('sql.js')
 const { migrate } = require('./schema.cjs')
-const { createPlatform, atomicWrite, hashPassword, userSelect } = require('./platform.cjs')
+const { createPlatform, atomicWrite } = require('./platform.cjs')
+const { createAuth, accountEmail, hashPassword, userSelect } = require('./auth.cjs')
 const { registerExtensions, minor, imageData, paymentMethod, localDay, addMonths } = require('./operations.cjs')
 
 let db
 let activeUser = null
 let SQL
 let platform
+let auth
 let mainWindow
 let backupTimer
+let lockTimer
 const canManage = () => ["owner", "admin"].includes(activeUser?.role)
 
 const now = () => new Date().toISOString()
@@ -231,9 +234,9 @@ async function initializeDatabase() {
   db.transaction(() => Object.entries(defaults).forEach(([key, value]) => insertSetting.run(key, value)))()
 }
 
-function audit(action, details) {
+function audit(action, details, userId = activeUser?.id ?? null) {
   db.prepare('INSERT INTO activity_log(user_id,action,details,created_at) VALUES (?,?,?,?)')
-    .run(activeUser?.id ?? null, action, details, now())
+    .run(userId, action, details, now())
 }
 
 function requireRole(...roles) {
@@ -246,8 +249,9 @@ function register(channel, roles, handler) {
     if (event.sender && (event.sender !== mainWindow?.webContents || event.senderFrame?.url !== rendererUrl())) {
       throw new Error('Untrusted application window')
     }
-    platform.lockIfIdle()
+    auth.lockIfIdle()
     if (roles.length) requireRole(...roles)
+    auth.requireSensitivePassword(channel)
     return handler(input)
   })
 }
@@ -320,8 +324,9 @@ function createSale(sale, quotedPrices = false) {
 }
 
 function registerIpc() {
+  auth.registerAuth(register)
   platform.registerPlatform(register)
-  register('auth:setup', [], ({ name, username, password }) => {
+  register('auth:setup', [], ({ name, username, password, email }) => {
     if (one('SELECT COUNT(*) AS count FROM users').count !== 0) throw new Error('Owner account already exists')
     const safeName = text(name, 'name', 100)
     const safeUsername = text(username, 'username', 50).toLowerCase()
@@ -329,16 +334,14 @@ function registerIpc() {
       typeof password !== 'string' || password.length < 10 || password.length > 256) {
       throw new Error('Use a name and username, and a password of at least 10 characters')
     }
-    const salt = crypto.randomBytes(16).toString('hex')
-    const hash = crypto.scryptSync(password, salt, 64).toString('hex')
-    const result = db.prepare("INSERT INTO users(name,username,password_hash,role,created_at) VALUES (?,?,?,'owner',?)")
-      .run(safeName, safeUsername, `${salt}:${hash}`, now())
-    activeUser = { id: Number(result.lastInsertRowid), name: safeName, username: safeUsername, role: 'owner' }
+    const result = db.prepare("INSERT INTO users(name,username,password_hash,role,created_at,pending_email) VALUES (?,?,?,'owner',?,?)")
+      .run(safeName, safeUsername, hashPassword(password), now(), accountEmail(email, true))
+    auth.activate(one(`${userSelect} WHERE u.id=?`, Number(result.lastInsertRowid)), true)
     audit('Account created', `Owner account ${safeUsername}`)
     return activeUser
   })
-  register('users:list', ['owner'], () => rows(`SELECT id,name,username,effective_role role,active,created_at FROM (${userSelect}) ORDER BY id`))
-  register('users:create', ['owner'], ({ name, username, password, role }) => {
+  register('users:list', ['owner'], () => rows(`SELECT id,name,username,email,effective_role role,active,created_at FROM (${userSelect}) ORDER BY id`))
+  register('users:create', ['owner'], ({ name, username, password, role, email }) => {
     const safeName = text(name, 'name', 100)
     const safeUsername = text(username, 'username', 50).toLowerCase()
     const safeRole = text(role, 'role', 20)
@@ -349,8 +352,8 @@ function registerIpc() {
     }
     const passwordHash = hashPassword(password)
     db.transaction(() => {
-      const result = db.prepare('INSERT INTO users(name,username,password_hash,role,created_at) VALUES (?,?,?,?,?)')
-        .run(safeName, safeUsername, passwordHash, safeRole === 'admin' ? 'cashier' : safeRole, now())
+      const result = db.prepare('INSERT INTO users(name,username,password_hash,role,created_at,pending_email) VALUES (?,?,?,?,?,?)')
+        .run(safeName, safeUsername, passwordHash, safeRole === 'admin' ? 'cashier' : safeRole, now(), accountEmail(email, true))
       if (safeRole === 'admin') db.prepare('INSERT INTO staff_admins VALUES (?)').run(result.lastInsertRowid)
       audit('Staff account created', safeUsername + ' (' + safeRole + ')')
     })()
@@ -510,7 +513,7 @@ function registerIpc() {
     rows(`SELECT * FROM stock_movements WHERE product_id=? ORDER BY id DESC LIMIT 100`, number(productId, 'product id', 1)))
   register('audit:list', ['owner'], () => rows(`SELECT a.*,u.name user FROM activity_log a LEFT JOIN users u ON u.id=a.user_id
     ORDER BY a.id DESC LIMIT 200`))
-  registerExtensions({ register, getDb: () => db, getUser: () => activeUser, app, dialog, shell, audit, now, text, number, rows, one, availableStock, reservedStock, canManage, imageData, createSale })
+  registerExtensions({ register, auth, getDb: () => db, getUser: () => activeUser, app, dialog, shell, audit, now, text, number, rows, one, availableStock, reservedStock, canManage, imageData, createSale })
 }
 
 function rendererUrl() {
@@ -521,7 +524,7 @@ function rendererUrl() {
 
 function createWindow() {
   const win = new BrowserWindow({
-    width: 1440, height: 920, minWidth: 1050, minHeight: 700,
+    width: 1440, height: 920, minWidth: 360, minHeight: 520,
     backgroundColor: '#f8fafc',
     icon: path.join(__dirname, '..', 'dist', 'bishop.ico'),
     webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true }
@@ -535,6 +538,11 @@ function createWindow() {
     if (result === 1) event.preventDefault()
   })
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  win.on?.('closed', () => {
+    if (mainWindow !== win) return
+    mainWindow = null
+    if (db?.open) auth.lock()
+  })
   win.webContents.on('will-navigate', (event, url) => {
     const allowed = url === rendererUrl()
     if (!allowed) event.preventDefault()
@@ -561,16 +569,23 @@ else if (app.setPath && app.isPackaged) {
 const singleInstance = app.requestSingleInstanceLock?.() ?? true
 if (!singleInstance) app.quit()
 else app.whenReady().then(async () => {
-  platform = createPlatform({ app, dialog, safeStorage, getDb: () => db, getUser: () => activeUser,
-    setUser: user => { activeUser = user }, audit, now, text, getSql: () => SQL, initialize: initializeDatabase })
+  auth = createAuth({ app, safeStorage, getDb: () => db, getUser: () => activeUser,
+    setUser: user => { activeUser = user }, audit, now,
+    onLock: challenge => mainWindow?.webContents.send?.('auth:locked', challenge),
+    onPasswordRequired: () => mainWindow?.webContents.send?.('auth:password-required') })
+  platform = createPlatform({ app, dialog, getDb: () => db, getUser: () => activeUser,
+    auth, audit, now, getSql: () => SQL, initialize: initializeDatabase })
   await initializeDatabase()
-  platform.restoreSession()
+  auth.restoreDevice()
   try { platform.dailyBackup() } catch (error) { console.error('Daily backup failed', error.message) }
   backupTimer = setInterval(() => {
     try { platform.dailyBackup() } catch (error) { console.error('Daily backup failed', error.message) }
-    if (platform.lockIfIdle()) mainWindow?.webContents.send('auth:locked')
   }, 30_000)
   backupTimer.unref()
+  lockTimer = setInterval(auth.lockIfIdle, 1_000)
+  lockTimer.unref()
+  powerMonitor?.on('lock-screen', () => auth.lock())
+  powerMonitor?.on('suspend', () => auth.lock())
   registerIpc()
   createWindow()
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow() })
@@ -580,4 +595,4 @@ else app.whenReady().then(async () => {
 })
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit() })
 app.on('second-instance', () => { mainWindow?.restore(); mainWindow?.focus() })
-app.on('before-quit', () => { clearInterval(backupTimer); if (db?.open) db.close() })
+app.on('before-quit', () => { clearInterval(backupTimer); clearInterval(lockTimer); if (db?.open) db.close() })

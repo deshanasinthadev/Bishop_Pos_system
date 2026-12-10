@@ -29,6 +29,34 @@ export interface User {
   role: Role
 }
 
+export interface SignInChallenge {
+  id: number
+  name: string
+  username: string
+  pinLength: 4 | 6 | null
+  blockedUntil: number
+  workspaceLocked: boolean
+}
+
+export interface AuthStatus {
+  needsSetup: boolean
+  user: User | null
+  challenge: SignInChallenge | null
+  version: string
+  rememberAvailable: boolean
+  emailAvailable: boolean
+}
+
+export interface AccountSecurity {
+  email: string | null
+  pendingEmail: string | null
+  pinLength: 4 | 6 | null
+  autoLockMinutes: number
+  rememberAvailable: boolean
+  emailAvailable: boolean
+  devices: { id: string; device_name: string; last_used_at: string; expires_at: string; current: boolean }[]
+}
+
 export interface Product {
   id: number
   name: string
@@ -125,13 +153,14 @@ export interface Summary {
 
 export interface BishopApi {
   request<T>(channel: string, payload?: Row): Promise<T>
-  onLock(callback: () => void): () => void
-  authStatus(): Promise<{ needsSetup: boolean; user: User | null; version: string; rememberAvailable: boolean }>
-  setupOwner(payload: { name: string; username: string; password: string }): Promise<User>
+  onLock(callback: (challenge: SignInChallenge | null) => void): () => void
+  onPasswordRequired(callback: () => void): () => void
+  authStatus(): Promise<AuthStatus>
+  setupOwner(payload: { name: string; username: string; password: string; email?: string }): Promise<User>
   login(payload: { username: string; password: string; remember?: boolean }): Promise<User>
   logout(): Promise<boolean>
   listUsers(): Promise<Record<string, unknown>[]>
-  createUser(payload: { name: string; username: string; password: string; role: Role }): Promise<boolean>
+  createUser(payload: { name: string; username: string; password: string; role: Role; email?: string }): Promise<boolean>
   dashboard(payload: { from: string; to: string }): Promise<Summary>
   listProducts(payload: { search: string; category: string }): Promise<Product[]>
   saveProduct(payload: Record<string, unknown>): Promise<boolean>
