@@ -76,12 +76,25 @@
     text-wrap: balance;
   }
 
+  /* Sinhala needs far more vertical room than Latin: the script stacks
+     vowel signs above and below the base glyph, so a tight line-height that
+     flatters English clips the marks and makes headings look crowded. */
   html[lang="si"] h1,
   html[lang="si"] h2,
-  html[lang="si"] h3 {
-    letter-spacing: -0.01em;
-    line-height: 1.35;
-    font-weight: 650;
+  html[lang="si"] h3,
+  html[lang="si"] h4 {
+    font-family: var(--font-sinhala);
+    letter-spacing: 0;
+    line-height: 1.5;
+    font-weight: 600;
+    word-break: keep-all;
+    overflow-wrap: normal;
+  }
+
+  html[lang="si"] p,
+  html[lang="si"] li,
+  html[lang="si"] span {
+    letter-spacing: 0;
   }
 
   p {

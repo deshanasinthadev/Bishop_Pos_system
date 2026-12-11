@@ -178,6 +178,7 @@ export const dict = {
     'work.lead': 'Software we shipped for businesses around Padukka.',
     'work.view': 'Case studies',
 
+    'home.whyEyebrow': 'Why Bishop',
     'home.whyTitle': 'Why shops and customers trust us',
     'home.why1Title': 'Component-level diagnostics',
     'home.why1Body': 'We test to the failing part, not just the symptom. No guesswork, no unnecessary replacements.',
@@ -563,6 +564,7 @@ export const dict = {
     'work.lead': 'පාදුක්ක අවට ව්‍යාපාර සඳහා අප නිර්මාණය කළ සොෆ්ට්වෙයර්.',
     'work.view': 'විස්තර බලන්න',
 
+    'home.whyEyebrow': 'ඇයි Bishop',
     'home.whyTitle': 'ව්‍යාපාර සහ පාරිභෝගිකයන් අප විශ්වාස කරන්නේ ඇයි',
     'home.why1Title': 'අංග මට්ටමේ රෝග විනිශ්චය',
     'home.why1Body': 'අපි රෝග ලක්ෂණ නොව, අසාර්ථක වූ කොටස හඳුනා ගනිමු. අනුමාන නැත, අනවශ්‍ය ප්‍රතිස්ථාපන නැත.',

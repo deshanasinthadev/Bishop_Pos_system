@@ -55,7 +55,7 @@ export function Header() {
                   type="button"
                   onClick={() => navigate(item.path)}
                   aria-current={active ? 'page' : undefined}
-                  className={`relative whitespace-nowrap rounded-full px-2.5 py-2 text-[13px] transition-colors duration-200 2xl:px-4 2xl:text-[13.5px] ${
+                  className={`relative whitespace-nowrap rounded-full px-3 py-2 text-[13.5px] transition-colors duration-200 lg:px-3.5 lg:text-[14px] ${
                     active ? 'text-ink' : 'text-slate-body hover:text-ink'
                   }`}
                   style={{ fontWeight: active ? 650 : 500 }}
@@ -72,16 +72,6 @@ export function Header() {
           </nav>
 
           <div className="flex items-center gap-2">
-            <a
-              href={waLink(t('cta.button'))}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="btn btn-primary btn-sm hidden sm:inline-flex"
-            >
-              <WhatsAppIcon size={16} />
-              <span className="hidden lg:inline">{t('common.whatsapp')}</span>
-              <span className="lg:hidden">{t('common.whatsapp')}</span>
-            </a>
             <LangToggle className="hidden sm:inline-flex xl:inline-flex" />
             <button
               type="button"

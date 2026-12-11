@@ -29,7 +29,7 @@ import { QueueRow } from '../components/job'
 /* --------------------------------- hero -------------------------------- */
 
 function Hero() {
-  const { t, navigate } = useApp()
+  const { t, navigate, lang } = useApp()
   return (
     <section className="relative overflow-hidden bg-white">
       <div className="pointer-events-none absolute inset-0 circuit circuit-fade opacity-[0.85]" aria-hidden="true" />
@@ -51,7 +51,13 @@ function Hero() {
               <span className="text-[11px] text-slate-body" style={{ fontWeight: 600 }}>{t('hero.badge')}</span>
             </div>
 
-            <h1 className="mt-3.5 text-[30px] leading-[1.07] sm:text-[42px] sm:leading-[1.05] lg:text-[46px] lg:leading-[1.04]">
+            <h1
+              className={`mt-3.5 ${
+                lang === 'si'
+                  ? 'text-[26px] leading-[1.5] sm:text-[36px] lg:text-[40px]'
+                  : 'text-[30px] leading-[1.07] sm:text-[42px] sm:leading-[1.05] lg:text-[46px] lg:leading-[1.04]'
+              }`}
+            >
               <span className="block animate-[fade-up_.7s_cubic-bezier(.22,1,.36,1)_both]">{t('hero.title1')}</span>
               <span
                 className="block animate-[fade-up_.7s_cubic-bezier(.22,1,.36,1)_both] bg-[linear-gradient(100deg,#13221F_10%,#1B5E4B_58%,#10B981_96%)] bg-clip-text text-transparent"
@@ -62,7 +68,9 @@ function Hero() {
             </h1>
 
             <p
-              className="mt-3.5 max-w-[480px] animate-[fade-up_.7s_cubic-bezier(.22,1,.36,1)_both] text-[13.5px] leading-[1.6] text-slate-body sm:text-[15px]"
+              className={`mt-3.5 max-w-[480px] animate-[fade-up_.7s_cubic-bezier(.22,1,.36,1)_both] text-slate-body ${
+                lang === 'si' ? 'text-[14px] leading-[1.8] sm:text-[15.5px]' : 'text-[13.5px] leading-[1.6] sm:text-[15px]'
+              }`}
               style={{ animationDelay: '180ms' }}
             >
               {t('hero.lead')}
@@ -272,15 +280,6 @@ function PulseStat({ value, label }: { value: number; label: string }) {
   )
 }
 
-const services = [
-  { key: 'repair', to: '/repair', icon: Wrench, titleKey: 'services.repairTitle', bodyKey: 'services.repairBody' },
-  { key: 'store', to: '/store', icon: Store, titleKey: 'services.storeTitle', bodyKey: 'services.storeBody' },
-  { key: 'web', to: '/software', icon: Globe2, titleKey: 'services.webTitle', bodyKey: 'services.webBody' },
-  { key: 'pos', to: '/software', icon: MonitorSmartphone, titleKey: 'services.posTitle', bodyKey: 'services.posBody' },
-] as const
-
-/* --------------------- track a repair or a project --------------------- */
-
 function fillTrackSearch(ref: string) {
   const input = document.querySelector<HTMLInputElement>('input[aria-label]')
   if (!input) return
@@ -401,62 +400,6 @@ function StoreBanner() {
   )
 }
 
-/* ---------------------- four services overview strip ---------------------- */
-
-function ServiceStrip() {
-  const { t, navigate, lang } = useApp()
-  return (
-    <section className="border-y border-line bg-mist/60 py-12 sm:py-16">
-      <div className="wrap">
-        <SectionHead eyebrow={t('footer.services')} title={t('services.title')} lead={t('services.lead')} />
-        <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
-          {services.map((svc, i) => {
-            const Icon = svc.icon
-            const highlight = svc.key === 'repair'
-            return (
-              <Reveal key={svc.key} delay={i * 70}>
-                <button
-                  type="button"
-                  onClick={() => navigate(svc.to)}
-                  className={`group relative flex h-full w-full flex-col overflow-hidden rounded-[18px] border p-4 text-left transition-all duration-[420ms] ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.99] sm:p-5 ${
-                    highlight
-                      ? 'border-ink/15 bg-ink text-white hover:-translate-y-1 hover:shadow-[0_26px_54px_-34px_rgba(19,34,31,.9)]'
-                      : 'border-line bg-white hover:-translate-y-1 hover:border-line-strong hover:shadow-[0_24px_48px_-34px_rgba(19,34,31,.7)]'
-                  }`}
-                >
-                  {highlight && <span className="pointer-events-none absolute inset-0 circuit-light opacity-25" aria-hidden="true" />}
-                  <span
-                    className={`relative grid h-10 w-10 place-items-center rounded-xl ${
-                      highlight ? 'bg-white/12 text-emerald-bright' : 'bg-mist text-emerald-deep'
-                    }`}
-                  >
-                    <Icon size={18} strokeWidth={1.95} />
-                  </span>
-                  <h3 className={`relative mt-3 text-[15px] leading-snug ${highlight ? 'text-white' : 'text-ink'}`}>
-                    {t(svc.titleKey)}
-                  </h3>
-                  <p className={`relative mt-1 flex-1 text-[11.5px] leading-relaxed ${highlight ? 'text-white/55' : 'text-slate-body'}`}>
-                    {t(svc.bodyKey)}
-                  </p>
-                  <span
-                    className={`relative mt-3 inline-flex items-center gap-1 text-[11.5px] transition-all duration-300 group-hover:gap-2 ${
-                      highlight ? 'text-emerald-bright' : 'text-emerald-deep'
-                    }`}
-                    style={{ fontWeight: 650 }}
-                  >
-                    {lang === 'si' ? 'බලන්න' : 'Explore'}
-                    <ArrowRight size={12} />
-                  </span>
-                </button>
-              </Reveal>
-            )
-          })}
-        </div>
-      </div>
-    </section>
-  )
-}
-
 /* ------------------------------ why us -------------------------------- */
 
 function Why() {
@@ -471,7 +414,7 @@ function Why() {
     <section className="relative overflow-hidden bg-mist py-14 sm:py-20">
       <div className="pointer-events-none absolute inset-0 circuit opacity-[0.55]" aria-hidden="true" />
       <div className="wrap relative">
-        <SectionHead eyebrow={lang === 'si' ? 'Bishop Technologies' : 'Why Bishop'} title={t('home.whyTitle')} />
+        <SectionHead eyebrow={t('home.whyEyebrow')} title={t('home.whyTitle')} />
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {items.map((item, i) => (
             <Reveal key={item.title} delay={i * 80}>
@@ -481,60 +424,6 @@ function Why() {
                 </span>
                 <h3 className="mt-3.5 text-[14.5px] leading-snug">{item.title}</h3>
                 <p className="mt-1.5 text-[12.5px] leading-relaxed text-slate-body">{item.body}</p>
-              </div>
-            </Reveal>
-          ))}
-        </div>
-      </div>
-    </section>
-  )
-}
-
-/* ------------------------------ process -------------------------------- */
-
-function Process() {
-  const { t } = useApp()
-  const steps = [
-    { title: t('home.step1Title'), body: t('home.step1Body') },
-    { title: t('home.step2Title'), body: t('home.step2Body') },
-    { title: t('home.step3Title'), body: t('home.step3Body') },
-    { title: t('home.step4Title'), body: t('home.step4Body') },
-    { title: t('home.step5Title'), body: t('home.step5Body') },
-  ]
-  return (
-    <section className="bg-white py-14 sm:py-20">
-      <div className="wrap">
-        <SectionHead eyebrow={t('nav.track')} title={t('home.processTitle')} lead={t('home.processLead')} />
-        {/* mobile: vertical timeline / desktop: horizontal */}
-        <div className="grid gap-0 lg:hidden">
-          {steps.map((step, i) => (
-            <Reveal key={step.title} delay={i * 70}>
-              <div className="relative flex gap-4 pb-6 last:pb-0">
-                {i < steps.length - 1 && <span className="absolute left-[15px] top-9 h-full w-px bg-line" aria-hidden="true" />}
-                <span className="relative grid h-8 w-8 shrink-0 place-items-center rounded-full bg-ink font-tabular text-[11.5px] text-white" style={{ fontWeight: 700 }}>
-                  {i + 1}
-                </span>
-                <div className="pt-0.5">
-                  <h3 className="text-[14.5px]">{step.title}</h3>
-                  <p className="mt-1 text-[12.5px] leading-relaxed text-slate-body">{step.body}</p>
-                </div>
-              </div>
-            </Reveal>
-          ))}
-        </div>
-
-        <div className="hidden grid-cols-5 gap-3 lg:grid">
-          {steps.map((step, i) => (
-            <Reveal key={step.title} delay={i * 90}>
-              <div className="relative h-full rounded-[18px] border border-line bg-white p-4 transition-all duration-500 hover:-translate-y-1 hover:border-line-strong hover:shadow-[0_22px_44px_-32px_rgba(19,34,31,.6)]">
-                <div className="flex items-center justify-between">
-                  <span className="grid h-8 w-8 place-items-center rounded-full bg-ink font-tabular text-[11.5px] text-white" style={{ fontWeight: 700 }}>
-                    {i + 1}
-                  </span>
-                  {i < steps.length - 1 && <ArrowRight size={14} className="text-line-strong" />}
-                </div>
-                <h3 className="mt-3 text-[14px] leading-snug">{step.title}</h3>
-                <p className="mt-1.5 text-[12px] leading-relaxed text-slate-body">{step.body}</p>
               </div>
             </Reveal>
           ))}
@@ -724,9 +613,7 @@ export default function HomePage() {
       <Hero />
       <TrackingBand />
       <StoreBanner />
-      <ServiceStrip />
       <Why />
-      <Process />
       <FeaturedPicks />
       <SoftwarePreview />
       <WhatsAppBand />
