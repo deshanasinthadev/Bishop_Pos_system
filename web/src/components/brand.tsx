@@ -76,9 +76,9 @@ export function LangToggle({ className = '' }: { className?: string }) {
       aria-label={t('lang.switch')}
       style={
         {
-          '--en-w': '40px',
-          '--si-w': '58px',
-          '--pill-w': lang === 'en' ? '40px' : '58px',
+          '--en-w': '38px',
+          '--si-w': '64px',
+          '--pill-w': lang === 'en' ? 'var(--en-w)' : 'var(--si-w)',
         } as React.CSSProperties
       }
     >
@@ -89,7 +89,7 @@ export function LangToggle({ className = '' }: { className?: string }) {
           width: 'var(--pill-w)',
           left: '2px',
           borderRadius: 999,
-          transform: lang === 'si' ? 'translateX(var(--pill-w))' : 'translateX(0)',
+          transform: lang === 'si' ? 'translateX(var(--en-w))' : 'translateX(0)',
         }}
       />
       {(['en', 'si'] as const).map((code) => (
@@ -98,9 +98,9 @@ export function LangToggle({ className = '' }: { className?: string }) {
           type="button"
           onClick={() => setLang(code)}
           aria-pressed={lang === code}
-          className={`relative z-10 rounded-full px-2.5 py-1.5 text-[12px] transition-colors duration-200 ${
-            lang === code ? 'text-white' : 'text-slate-body hover:text-ink'
-          }`}
+          className={`relative z-10 whitespace-nowrap rounded-full py-1.5 transition-colors duration-200 ${
+            code === 'en' ? 'text-[12px]' : 'text-[11px]'
+          } ${lang === code ? 'text-white' : 'text-slate-body hover:text-ink'}`}
           style={
             {
               fontWeight: 600,

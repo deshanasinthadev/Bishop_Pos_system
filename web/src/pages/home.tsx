@@ -1,4 +1,4 @@
-import { useMemo, useRef } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import {
   ArrowRight,
   ArrowUpRight,
@@ -7,8 +7,10 @@ import {
   ChevronRight,
   Cpu,
   Gauge,
+  Globe2,
   Layers,
   MapPin,
+  MonitorSmartphone,
   ShieldCheck,
   Store,
   Wrench,
@@ -26,7 +28,7 @@ import { QueueRow } from '../components/job'
 /* --------------------------------- hero -------------------------------- */
 
 function Hero() {
-  const { t, navigate, products, pulse, loading } = useApp()
+  const { t } = useApp()
   return (
     <section className="relative overflow-hidden bg-white">
       <div className="pointer-events-none absolute inset-0 circuit circuit-fade opacity-[0.85]" aria-hidden="true" />
@@ -39,94 +41,66 @@ function Hero() {
         aria-hidden="true"
       />
 
-      <div className="wrap relative pb-12 pt-10 sm:pb-20 sm:pt-16">
-        <div className="grid grid-cols-1 items-center gap-10 lg:grid-cols-[1.06fr_.94fr] lg:gap-14">
+      <div className="wrap relative pb-10 pt-9 sm:pb-14 sm:pt-14">
+        <div className="grid grid-cols-1 items-start gap-9 lg:grid-cols-[1.02fr_.98fr] lg:gap-14">
+          {/* ---------------- left: pitch + service picker ---------------- */}
           <div className="min-w-0">
-            <div className="animate-[fade-up_.6s_cubic-bezier(.22,1,.36,1)_both] inline-flex items-center gap-2 rounded-full border border-line bg-white/90 px-3 py-1.5 shadow-[0_6px_20px_-16px_rgba(19,34,31,.6)]">
+            <div className="inline-flex animate-[fade-up_.6s_cubic-bezier(.22,1,.36,1)_both] items-center gap-2 rounded-full border border-line bg-white/90 px-3 py-1.5 shadow-[0_6px_20px_-16px_rgba(19,34,31,.6)]">
               <span className="dot-live" />
               <span className="text-[11px] text-slate-body" style={{ fontWeight: 600 }}>{t('hero.badge')}</span>
             </div>
 
-            <h1 className="mt-5 text-[34px] leading-[1.04] sm:text-[52px] lg:text-[56px]" style={{ animationDelay: '60ms' }}>
+            <h1 className="mt-3.5 text-[31px] leading-[1.05] sm:text-[44px] lg:text-[46px]">
               <span className="block animate-[fade-up_.7s_cubic-bezier(.22,1,.36,1)_both]">{t('hero.title1')}</span>
               <span
                 className="block animate-[fade-up_.7s_cubic-bezier(.22,1,.36,1)_both] bg-[linear-gradient(100deg,#13221F_10%,#1B5E4B_58%,#10B981_96%)] bg-clip-text text-transparent"
-                style={{ animationDelay: '140ms' }}
+                style={{ animationDelay: '120ms' }}
               >
                 {t('hero.title2')}
               </span>
             </h1>
 
             <p
-              className="mt-5 max-w-[520px] animate-[fade-up_.7s_cubic-bezier(.22,1,.36,1)_both] text-[14.5px] leading-[1.65] text-slate-body sm:text-[16px]"
-              style={{ animationDelay: '220ms' }}
+              className="mt-3.5 max-w-[480px] animate-[fade-up_.7s_cubic-bezier(.22,1,.36,1)_both] text-[13.5px] leading-[1.6] text-slate-body sm:text-[15px]"
+              style={{ animationDelay: '180ms' }}
             >
               {t('hero.lead')}
             </p>
 
             <div
               className="mt-7 animate-[fade-up_.7s_cubic-bezier(.22,1,.36,1)_both]"
-              style={{ animationDelay: '300ms' }}
+              style={{ animationDelay: '240ms' }}
             >
-              <p className="mb-2 text-[11px] uppercase tracking-[0.14em] text-muted" style={{ fontWeight: 650 }}>
-                {t('track.quickTitle')}
-              </p>
-              <TrackSearch variant="hero" />
-              <p className="mt-2 pl-1 text-[11px] text-muted/90">{t('track.hint')} · {t('track.demoHint')}</p>
+              <ServicePicker />
             </div>
 
             <div
-              className="mt-6 flex animate-[fade-up_.7s_cubic-bezier(.22,1,.36,1)_both] flex-wrap items-center gap-x-5 gap-y-2.5"
-              style={{ animationDelay: '380ms' }}
+              className="mt-6 flex animate-[fade-up_.7s_cubic-bezier(.22,1,.36,1)_both] flex-col gap-2.5 sm:flex-row sm:items-center"
+              style={{ animationDelay: '320ms' }}
             >
-              {[t('hero.trust1'), t('hero.trust2'), t('hero.trust3')].map((item) => (
-                <span key={item} className="inline-flex items-center gap-1.5 text-[11.5px] text-slate-body" style={{ fontWeight: 550 }}>
-                  <span className="grid h-4 w-4 place-items-center rounded-full bg-mint text-emerald-deep">
-                    <Check size={10} strokeWidth={3.4} />
-                  </span>
-                  {item}
-                </span>
-              ))}
-            </div>
-
-            <div
-              className="mt-7 flex animate-[fade-up_.7s_cubic-bezier(.22,1,.36,1)_both] flex-col gap-2.5 sm:flex-row"
-              style={{ animationDelay: '460ms' }}
-            >
-              <button type="button" onClick={() => navigate('/track')} className="btn btn-primary btn-lg">
-                {t('hero.ctaPrimary')}
-                <ArrowRight size={17} />
-              </button>
-              <a href={waLink(t('cta.button'))} target="_blank" rel="noopener noreferrer" className="btn btn-ghost btn-lg">
-                <WhatsAppIcon size={18} className="text-[#128c4a]" />
+              <a href={waLink(t('cta.button'))} target="_blank" rel="noopener noreferrer" className="btn btn-whatsapp">
+                <WhatsAppIcon size={17} />
                 {t('hero.ctaSecondary')}
               </a>
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                {[t('hero.trust1'), t('hero.trust2')].map((item) => (
+                  <span key={item} className="inline-flex items-center gap-1.5 text-[11.5px] text-slate-body" style={{ fontWeight: 550 }}>
+                    <span className="grid h-4 w-4 place-items-center rounded-full bg-mint text-emerald-deep">
+                      <Check size={10} strokeWidth={3.4} />
+                    </span>
+                    {item}
+                  </span>
+                ))}
+              </div>
             </div>
           </div>
 
-          {/* hero panel: live pulse + featured item */}
-          <div className="relative min-w-0 animate-[fade-up_.85s_cubic-bezier(.22,1,.36,1)_both]" style={{ animationDelay: '260ms' }}>
+          {/* ---------------- right: live workshop panel ---------------- */}
+          <div className="relative min-w-0 animate-[fade-up_.85s_cubic-bezier(.22,1,.36,1)_both]" style={{ animationDelay: '200ms' }}>
             <HeroPanel />
           </div>
         </div>
       </div>
-
-      {/* trust strip */}
-      <div className="relative border-y border-line bg-mist/70">
-        <div className="wrap flex items-center gap-4 overflow-x-auto py-3.5 no-scrollbar">
-          <span className="shrink-0 text-[10.5px] uppercase tracking-[0.16em] text-muted" style={{ fontWeight: 650 }}>
-            {t('software.stackTitle')}
-          </span>
-          <span className="h-4 w-px shrink-0 bg-line-strong" />
-          {['React', 'TypeScript', 'Supabase', 'Cloudflare', 'Electron', 'SQLite'].map((name) => (
-            <span key={name} className="shrink-0 text-[12px] text-slate-body/90" style={{ fontWeight: 600 }}>
-              {name}
-            </span>
-          ))}
-        </div>
-      </div>
-      {/* hidden dependency keeps loading state referenced for skeleton accuracy */}
-      <span className="sr-only">{loading ? t('common.loading') : `${products.length} products`}{pulse.repairsOpen}</span>
     </section>
   )
 }
@@ -299,6 +273,153 @@ function Pillars() {
               </button>
             </Reveal>
           ))}
+        </div>
+      </div>
+    </section>
+  )
+}
+
+/* --------------------- the "what do you need?" picker --------------------- */
+
+type ServiceKey = 'repair' | 'store' | 'software'
+
+/** Four services, ordered by how often a walk-in actually needs them. */
+export const services: {
+  key: string
+  to: string
+  icon: typeof Wrench
+  titleKey: string
+  bodyKey: string
+  ctaKey: string
+}[] = [
+  { key: 'repair', to: '/repair', icon: Wrench, titleKey: 'services.repairTitle', bodyKey: 'services.repairBody', ctaKey: 'services.repairCta' },
+  { key: 'store', to: '/store', icon: Store, titleKey: 'services.storeTitle', bodyKey: 'services.storeBody', ctaKey: 'services.storeCta' },
+  { key: 'web', to: '/software', icon: Globe2, titleKey: 'services.webTitle', bodyKey: 'services.webBody', ctaKey: 'services.webCta' },
+  { key: 'pos', to: '/software', icon: MonitorSmartphone, titleKey: 'services.posTitle', bodyKey: 'services.posBody', ctaKey: 'services.posCta' },
+]
+
+function ServicePicker() {
+  const { t, navigate } = useApp()
+  const [selected, setSelected] = useState<ServiceKey>('repair')
+  const chosen = services.find((svc) => svc.key === selected) ?? services[0]
+
+  return (
+    <div className="rounded-[22px] border border-line bg-white/85 p-3 shadow-[0_18px_44px_-34px_rgba(19,34,31,.65)] backdrop-blur-sm sm:p-4">
+      <p className="text-[14px] leading-snug text-ink sm:text-[15px]" style={{ fontWeight: 640 }}>
+        {t('services.ask')}
+      </p>
+      <p className="mt-1 text-[11.5px] text-muted">{t('services.askHint')}</p>
+
+      <div className="mt-3 grid grid-cols-2 gap-2">
+        {services.map((svc) => {
+          const active = selected === svc.key
+          const Icon = svc.icon
+          return (
+            <button
+              key={svc.key}
+              type="button"
+              onClick={() => setSelected(svc.key as ServiceKey)}
+              aria-pressed={active}
+              className={`group relative flex items-start gap-2.5 rounded-[14px] border p-2.5 text-left transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.98] ${
+                active
+                  ? 'border-ink/80 bg-ink text-white shadow-[0_14px_26px_-18px_rgba(19,34,31,.9)]'
+                  : 'border-line bg-white text-ink hover:border-line-strong hover:bg-mist/60'
+              }`}
+            >
+              <span
+                className={`grid h-8 w-8 shrink-0 place-items-center rounded-[9px] transition-colors duration-300 ${
+                  active ? 'bg-white/15 text-emerald-bright' : 'bg-mist text-emerald-deep'
+                }`}
+              >
+                <Icon size={15} strokeWidth={2} />
+              </span>
+              <span className="min-w-0">
+                <span className="block text-[11.5px] leading-tight" style={{ fontWeight: 650 }}>
+                  {t(svc.titleKey as never)}
+                </span>
+                <span
+                  className={`mt-0.5 block text-[9.5px] leading-[1.35] ${active ? 'text-white/55' : 'text-muted'}`}
+                  style={{ display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}
+                >
+                  {t(svc.bodyKey as never)}
+                </span>
+              </span>
+            </button>
+          )
+        })}
+      </div>
+
+      <button
+        type="button"
+        onClick={() => navigate(chosen.to)}
+        className="btn btn-primary mt-2.5 w-full gap-1.5"
+      >
+        {t(chosen.ctaKey as never)}
+        <ArrowRight size={15} />
+      </button>
+
+      {/* tracking lives here so nobody has to hunt for it */}
+      <div className="mt-3.5 border-t border-line/80 pt-3">
+        <p className="mb-2 text-[10px] uppercase tracking-[0.13em] text-muted" style={{ fontWeight: 650 }}>
+          {t('track.quickTitle')}
+        </p>
+        <TrackSearch variant="hero" />
+      </div>
+    </div>
+  )
+}
+
+
+/* ---------------------- four services overview strip ---------------------- */
+
+function ServiceStrip() {
+  const { t, navigate, lang } = useApp()
+  return (
+    <section className="border-y border-line bg-mist/60 py-12 sm:py-16">
+      <div className="wrap">
+        <SectionHead eyebrow={t('footer.services')} title={t('services.title')} lead={t('services.lead')} />
+        <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+          {services.map((svc, i) => {
+            const Icon = svc.icon
+            const highlight = svc.key === 'repair'
+            return (
+              <Reveal key={svc.key} delay={i * 70}>
+                <button
+                  type="button"
+                  onClick={() => navigate(svc.to)}
+                  className={`group relative flex h-full w-full flex-col overflow-hidden rounded-[18px] border p-4 text-left transition-all duration-[420ms] ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.99] sm:p-5 ${
+                    highlight
+                      ? 'border-ink/15 bg-ink text-white hover:-translate-y-1 hover:shadow-[0_26px_54px_-34px_rgba(19,34,31,.9)]'
+                      : 'border-line bg-white hover:-translate-y-1 hover:border-line-strong hover:shadow-[0_24px_48px_-34px_rgba(19,34,31,.7)]'
+                  }`}
+                >
+                  {highlight && <span className="pointer-events-none absolute inset-0 circuit-light opacity-25" aria-hidden="true" />}
+                  <span
+                    className={`relative grid h-10 w-10 place-items-center rounded-xl ${
+                      highlight ? 'bg-white/12 text-emerald-bright' : 'bg-mist text-emerald-deep'
+                    }`}
+                  >
+                    <Icon size={18} strokeWidth={1.95} />
+                  </span>
+                  <h3 className={`relative mt-3 text-[15px] leading-snug ${highlight ? 'text-white' : 'text-ink'}`}>
+                    {t(svc.titleKey as never)}
+                  </h3>
+                  <p className={`relative mt-1 flex-1 text-[11.5px] leading-relaxed ${highlight ? 'text-white/55' : 'text-slate-body'}`}>
+                    {t(svc.bodyKey as never)}
+                  </p>
+                  <span
+                    className={`relative mt-3 inline-flex items-center gap-1 text-[11.5px] transition-all duration-300 group-hover:gap-2 ${
+                      highlight ? 'text-emerald-bright' : 'text-emerald-deep'
+                    }`}
+                    style={{ fontWeight: 650 }}
+                  >
+                    {lang === 'si' ? 'බලන්න' : 'Explore'}
+                    <ArrowRight size={12} />
+                  </span>
+                </button>
+              </Reveal>
+            )
+          })}
         </div>
       </div>
     </section>
@@ -570,7 +691,7 @@ export default function HomePage() {
   return (
     <>
       <Hero />
-      <Pillars />
+      <ServiceStrip />
       <Why />
       <Process />
       <FeaturedPicks />

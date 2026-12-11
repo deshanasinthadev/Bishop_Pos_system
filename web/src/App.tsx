@@ -7,6 +7,7 @@ import HomePage from './pages/home'
 
 const TrackPage = lazy(() => import('./pages/track'))
 const StorePage = lazy(() => import('./pages/store'))
+const RepairPage = lazy(() => import('./pages/repair'))
 const SoftwarePage = lazy(() => import('./pages/software'))
 const ContactPage = lazy(() => import('./pages/contact'))
 const AdminPage = lazy(() => import('./pages/admin'))
@@ -50,6 +51,7 @@ function Router() {
       home: 'Bishop Technologies · PC Repairs, Hardware & Custom Software',
       track: 'Track a job · Bishop Technologies',
       store: 'Hardware store · Bishop Technologies',
+      repair: 'PC & laptop repair · Bishop Technologies',
       software: 'Software & web studio · Bishop Technologies',
       contact: 'Contact · Bishop Technologies',
       admin: 'Control room · Bishop Technologies',
@@ -67,6 +69,8 @@ function Router() {
         return <TrackPage initialRef={route.ref} />
       case 'store':
         return <StorePage />
+      case 'repair':
+        return <RepairPage />
       case 'software':
         return <SoftwarePage />
       case 'contact':

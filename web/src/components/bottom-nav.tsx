@@ -1,11 +1,11 @@
-import { Home, Menu as MenuIcon, Search, ShoppingBag, Sparkles } from 'lucide-react'
+import { Home, Menu as MenuIcon, Search, ShoppingBag, Wrench } from 'lucide-react'
 import { useApp } from '../lib/store'
 
 const tabs = [
   { key: 'home', path: '/', labelKey: 'nav.home', icon: Home },
+  { key: 'repair', path: '/repair', labelKey: 'nav.repair', icon: Wrench },
   { key: 'track', path: '/track', labelKey: 'nav.track', icon: Search },
   { key: 'store', path: '/store', labelKey: 'nav.store', icon: ShoppingBag },
-  { key: 'software', path: '/software', labelKey: 'nav.software', icon: Sparkles },
 ] as const
 
 /** Thumb-zone navigation for phones. Hidden on tablets and up. */

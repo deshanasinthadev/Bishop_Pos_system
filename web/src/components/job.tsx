@@ -132,9 +132,9 @@ export function QueueRow({ job, onOpen }: { job: Job; onOpen?: () => void }) {
         {isDone ? <Check size={16} strokeWidth={2.6} /> : job.kind === 'repair' ? <Laptop size={16} /> : <Sparkles size={16} />}
       </span>
       <span className="min-w-0 flex-1">
-        <span className="flex min-w-0 items-center gap-2">
+        <span className="flex min-w-0 flex-wrap items-baseline gap-x-2">
           <span className="shrink-0 font-tabular text-[10.5px] text-muted" style={{ fontWeight: 650 }}>{job.ref}</span>
-          <span className="min-w-0 truncate text-[12.5px] text-ink" style={{ fontWeight: 580 }}>
+          <span className="min-w-0 flex-1 truncate text-[12.5px] text-ink" style={{ fontWeight: 580 }}>
             {lang === 'si' ? job.title_si || job.title : job.title}
           </span>
         </span>
@@ -146,10 +146,17 @@ export function QueueRow({ job, onOpen }: { job: Job; onOpen?: () => void }) {
             />
           </span>
           <span className="shrink-0 font-tabular text-[10px] text-muted">{done}/{total}</span>
-          <span className="truncate text-[10px] text-muted/80">· {fmtRelative(job.updated_at, lang)}</span>
+          <span className="hidden truncate text-[10px] text-muted/80 sm:inline">· {fmtRelative(job.updated_at, lang)}</span>
         </span>
       </span>
-      <StatusPill job={job} compact />
+      <span className="hidden shrink-0 sm:block">
+        <StatusPill job={job} compact />
+      </span>
+      <span className={`shrink-0 rounded-full px-2 py-[3px] text-[9.5px] sm:hidden ${
+        isDone ? 'bg-[#e7f6ef] text-[#0f7c52]' : job.status === 'waiting' ? 'bg-[#fdf3e0] text-[#8a5b12]' : 'bg-mist text-ink'
+      }`} style={{ fontWeight: 620 }}>
+        {isDone ? <Check size={10} strokeWidth={3} /> : `${pct}%`}
+      </span>
     </button>
   )
 }

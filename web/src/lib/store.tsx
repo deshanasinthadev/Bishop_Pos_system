@@ -25,6 +25,7 @@ type Route =
   | { name: 'home' }
   | { name: 'track'; ref?: string }
   | { name: 'store' }
+  | { name: 'repair' }
   | { name: 'software' }
   | { name: 'contact' }
   | { name: 'admin' }
@@ -39,6 +40,7 @@ const parsePath = (rawPath: string): Route => {
   if (clean === '/') return { name: 'home' }
   if (clean === '/track') return { name: 'track', ref }
   if (clean === '/store') return { name: 'store' }
+  if (clean === '/repair') return { name: 'repair' }
   if (clean === '/software') return { name: 'software' }
   if (clean === '/contact') return { name: 'contact' }
   if (clean.startsWith('/admin')) return { name: 'admin' }
@@ -52,6 +54,7 @@ export const routeToPath = (route: Route) => {
     case 'home': return '/'
     case 'track': return '/track'
     case 'store': return '/store'
+    case 'repair': return '/repair'
     case 'software': return '/software'
     case 'contact': return '/contact'
     case 'admin': return '/admin'

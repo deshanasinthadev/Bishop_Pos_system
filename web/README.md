@@ -23,6 +23,7 @@ data in the browser, and `/admin` accepts
 | Route | Purpose |
 | --- | --- |
 | `/` | Hero with quick-track, 3 pillars, live workshop pulse, process, featured picks, recent builds |
+| `/repair` | PC & laptop repair: fault list, typical prices, 5-step process, WhatsApp booking form pre-filled with device + fault, FAQ, track lookup | Repair tab |
 | `/track` | Receipt lookup (`BT-1042` / `SW-205`), milestone timeline, technician notes, live queue |
 | `/store` | Live stock, instant search, category + price pills, one-tap WhatsApp orders |
 | `/software` | Services, portfolio, 5-step workflow, stacks, WhatsApp CTA |
@@ -51,10 +52,16 @@ Motion is intentional and short: a 440 ms page transition, 700 ms scroll
 reveals, 300 ms control transitions, all with `cubic-bezier(.22,1,.36,1)`.
 `prefers-reduced-motion` disables everything.
 
+## Homepage order
+
+1. Hero headline + the **service picker** — "What do you need today?" with four tiles (PC repair, buy hardware, website, POS/software). Selecting a tile swaps the contextual primary CTA; the `services[]` array in `pages/home.tsx` is the single source of truth for tiles, icons and destinations.
+2. Four-service overview strip linking to each destination page.
+3. Live workshop pulse and queue preview.
+4. Featured store picks, why-Bishop, process, WhatsApp banner.
+
 ## Mobile first
 
-- Sticky top bar + a **thumb-zone bottom tab bar** (Home · Track · Store ·
-  Software · Menu) on phones.
+- Sticky top bar + a **thumb-zone bottom tab bar** (Home · Repair · Track · Store · Menu) on phones.
 - 44 px+ tap targets, `env(safe-area-inset-bottom)` padding, no horizontal
   overflow at 320–430 px.
 - Store filters collapse into a bottom sheet; carousels use native scroll snap.

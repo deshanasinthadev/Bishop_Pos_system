@@ -7,6 +7,7 @@ export { Section, SectionHead } from './brand'
 
 const navItems = [
   { labelKey: 'nav.home', path: '/' },
+  { labelKey: 'nav.repair', path: '/repair' },
   { labelKey: 'nav.track', path: '/track' },
   { labelKey: 'nav.store', path: '/store' },
   { labelKey: 'nav.software', path: '/software' },
@@ -15,6 +16,7 @@ const navItems = [
 
 export function Header() {
   const { route, navigate, t, menuOpen, setMenuOpen } = useApp()
+  const navClass = 'hidden items-center gap-1 xl:flex'
   const [scrolled, setScrolled] = useState(false)
 
   useEffect(() => {
@@ -44,7 +46,7 @@ export function Header() {
             <Logo size={36} />
           </button>
 
-          <nav className="hidden items-center gap-1 md:flex" aria-label="Primary">
+          <nav className={navClass} aria-label="Primary">
             {navItems.map((item) => {
               const active = isActive(item.path)
               return (
@@ -80,11 +82,11 @@ export function Header() {
               <span className="hidden lg:inline">{t('common.whatsapp')}</span>
               <span className="lg:hidden">{t('common.whatsapp')}</span>
             </a>
-            <LangToggle className="hidden sm:inline-flex" />
+            <LangToggle className="hidden sm:inline-flex xl:inline-flex" />
             <button
               type="button"
               onClick={() => setMenuOpen(true)}
-              className="grid h-10 w-10 place-items-center rounded-full border border-line bg-white text-ink transition-transform active:scale-95 md:hidden"
+              className="grid h-10 w-10 place-items-center rounded-full border border-line bg-white text-ink transition-transform active:scale-95 xl:hidden"
               aria-label="Open menu"
               aria-expanded={menuOpen}
             >
@@ -111,7 +113,7 @@ function MobileMenu() {
 
   return (
     <div
-      className={`fixed inset-0 z-[70] md:hidden ${menuOpen ? '' : 'pointer-events-none'}`}
+      className={`fixed inset-0 z-[70] xl:hidden ${menuOpen ? '' : 'pointer-events-none'}`}
       aria-hidden={!menuOpen}
     >
       <div
@@ -193,7 +195,7 @@ function MobileMenu() {
 }
 
 export function Footer({ className = '' }: { className?: string }) {
-  const { navigate, t } = useApp()
+  const { navigate, t, lang } = useApp()
   const year = new Date().getFullYear()
 
   return (
@@ -247,10 +249,10 @@ export function Footer({ className = '' }: { className?: string }) {
           <div>
             <h3 className="mb-3.5 text-[11px] uppercase tracking-[0.16em] text-white/45">{t('footer.services')}</h3>
             <ul className="space-y-2.5 text-[13.5px] text-white/70">
-              <li>{t('footer.pcRepair')}</li>
-              <li>{t('footer.hardware')}</li>
-              <li>{t('footer.websites')}</li>
-              <li>{t('footer.pos')}</li>
+              <li><button type="button" onClick={() => navigate('/repair')} className="transition hover:text-white">{t('footer.pcRepair')}</button></li>
+              <li><button type="button" onClick={() => navigate('/store')} className="transition hover:text-white">{t('footer.hardware')}</button></li>
+              <li><button type="button" onClick={() => navigate('/software')} className="transition hover:text-white">{t('footer.websites')}</button></li>
+              <li><button type="button" onClick={() => navigate('/software')} className="transition hover:text-white">{t('footer.pos')}</button></li>
             </ul>
           </div>
 
@@ -259,7 +261,7 @@ export function Footer({ className = '' }: { className?: string }) {
             <ul className="space-y-3 text-[13.5px] text-white/70">
               <li className="flex gap-2.5">
                 <MapPin size={15} className="mt-0.5 shrink-0 text-emerald-bright" />
-                <span>{t('footer.contact') === site.addressEn ? site.addressSi : site.addressEn}</span>
+                <span>{lang === 'si' ? site.addressSi : site.addressEn}</span>
               </li>
               <li className="flex gap-2.5">
                 <Phone size={15} className="mt-0.5 shrink-0 text-emerald-bright" />
