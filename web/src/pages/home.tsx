@@ -28,7 +28,7 @@ import { QueueRow } from '../components/job'
 /* --------------------------------- hero -------------------------------- */
 
 function Hero() {
-  const { t } = useApp()
+  const { t, navigate } = useApp()
   return (
     <section className="relative overflow-hidden bg-white">
       <div className="pointer-events-none absolute inset-0 circuit circuit-fade opacity-[0.85]" aria-hidden="true" />
@@ -50,7 +50,7 @@ function Hero() {
               <span className="text-[11px] text-slate-body" style={{ fontWeight: 600 }}>{t('hero.badge')}</span>
             </div>
 
-            <h1 className="mt-3.5 text-[31px] leading-[1.05] sm:text-[44px] lg:text-[46px]">
+            <h1 className="mt-3.5 text-[27px] leading-[1.08] sm:text-[42px] sm:leading-[1.05] lg:text-[46px]">
               <span className="block animate-[fade-up_.7s_cubic-bezier(.22,1,.36,1)_both]">{t('hero.title1')}</span>
               <span
                 className="block animate-[fade-up_.7s_cubic-bezier(.22,1,.36,1)_both] bg-[linear-gradient(100deg,#13221F_10%,#1B5E4B_58%,#10B981_96%)] bg-clip-text text-transparent"
@@ -78,8 +78,12 @@ function Hero() {
               className="mt-6 flex animate-[fade-up_.7s_cubic-bezier(.22,1,.36,1)_both] flex-col gap-2.5 sm:flex-row sm:items-center"
               style={{ animationDelay: '320ms' }}
             >
-              <a href={waLink(t('cta.button'))} target="_blank" rel="noopener noreferrer" className="btn btn-whatsapp">
-                <WhatsAppIcon size={17} />
+              <button type="button" onClick={() => navigate('/software', { hash: 'work' })} className="btn btn-primary group">
+                {t('hero.workCta')}
+                <ArrowRight size={16} className="transition-transform duration-300 group-hover:translate-x-0.5" />
+              </button>
+              <a href={waLink(t('cta.button'))} target="_blank" rel="noopener noreferrer" className="btn btn-ghost">
+                <WhatsAppIcon size={16} />
                 {t('hero.ctaSecondary')}
               </a>
               <div className="flex flex-wrap items-center gap-x-4 gap-y-2">

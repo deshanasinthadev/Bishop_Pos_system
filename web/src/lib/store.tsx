@@ -26,7 +26,7 @@ type Route =
   | { name: 'track'; ref?: string }
   | { name: 'store' }
   | { name: 'repair' }
-  | { name: 'software' }
+  | { name: 'software'; hash?: string }
   | { name: 'contact' }
   | { name: 'admin' }
   | { name: 'privacy' }
@@ -36,12 +36,14 @@ type Route =
 const parsePath = (rawPath: string): Route => {
   const [pathname, search = ''] = rawPath.split('?')
   const ref = new URLSearchParams(search).get('ref') || undefined
-  const clean = pathname.replace(/\/+$/, '') || '/'
+  const hashIdx = pathname.indexOf('#')
+  const hash = hashIdx >= 0 ? pathname.slice(hashIdx + 1) : undefined
+  const clean = (hashIdx >= 0 ? pathname.slice(0, hashIdx) : pathname).replace(/\/+$/, '') || '/'
   if (clean === '/') return { name: 'home' }
   if (clean === '/track') return { name: 'track', ref }
   if (clean === '/store') return { name: 'store' }
   if (clean === '/repair') return { name: 'repair' }
-  if (clean === '/software') return { name: 'software' }
+  if (clean === '/software') return { name: 'software', hash }
   if (clean === '/contact') return { name: 'contact' }
   if (clean.startsWith('/admin')) return { name: 'admin' }
   if (clean === '/privacy') return { name: 'privacy' }
@@ -55,7 +57,7 @@ export const routeToPath = (route: Route) => {
     case 'track': return '/track'
     case 'store': return '/store'
     case 'repair': return '/repair'
-    case 'software': return '/software'
+    case 'software': return route.hash ? `/software#${route.hash}` : '/software'
     case 'contact': return '/contact'
     case 'admin': return '/admin'
     case 'privacy': return '/privacy'
@@ -70,7 +72,7 @@ interface AppContextValue {
   toggleLang: () => void
   t: (key: DictKey, vars?: Record<string, string | number>) => string
   route: Route
-  navigate: (route: Route | string, opts?: { replace?: boolean; ref?: string }) => void
+  navigate: (route: Route | string, opts?: { replace?: boolean; ref?: string; hash?: string }) => void
   menuOpen: boolean
   setMenuOpen: (v: boolean) => void
   jobs: Job[]
@@ -139,9 +141,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [lang],
   )
 
-  const navigate = useCallback((next: Route | string, opts?: { replace?: boolean; ref?: string }) => {
+  const navigate = useCallback((next: Route | string, opts?: { replace?: boolean; ref?: string; hash?: string }) => {
     let target: Route = typeof next === 'string' ? parsePath(next) : next
-    let path = typeof next === 'string' ? next : routeToPath(next)
+    if (opts?.hash) target = { ...target, hash: opts.hash } as Route
+    let path = routeToPath(target)
     if (opts?.ref && target.name === 'track') {
       target = { name: 'track', ref: opts.ref }
       path = `/track?ref=${encodeURIComponent(opts.ref)}`
@@ -153,7 +156,22 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
     setRoute(target)
     setMenuOpen(false)
-    window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior })
+    const hash = (target as { hash?: string }).hash
+    if (hash) {
+      // the destination page may still be lazy-loading; retry briefly, then give up
+      let tries = 0
+      const seek = () => {
+        const el = document.getElementById(hash)
+        if (el) {
+          el.scrollIntoView({ behavior: 'smooth', block: 'start' })
+          return
+        }
+        if (tries++ < 40) requestAnimationFrame(seek)
+      }
+      requestAnimationFrame(seek)
+    } else {
+      window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior })
+    }
   }, [])
 
   useEffect(() => {

@@ -135,7 +135,7 @@ await push(job, {
       </section>
 
       {/* portfolio */}
-      <section className="relative overflow-hidden bg-mist py-14 sm:py-20">
+      <section id="work" className="relative scroll-mt-20 overflow-hidden bg-mist py-14 sm:py-20">
         <div className="pointer-events-none absolute inset-0 circuit opacity-50" aria-hidden="true" />
         <div className="wrap relative">
           <SectionHead eyebrow={t('work.view')} title={t('software.portfolioTitle')} lead={t('software.portfolioLead')} />

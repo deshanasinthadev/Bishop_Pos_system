@@ -55,7 +55,7 @@ export function Header() {
                   type="button"
                   onClick={() => navigate(item.path)}
                   aria-current={active ? 'page' : undefined}
-                  className={`relative rounded-full px-4 py-2 text-[13.5px] transition-colors duration-200 ${
+                  className={`relative whitespace-nowrap rounded-full px-2.5 py-2 text-[13px] transition-colors duration-200 2xl:px-4 2xl:text-[13.5px] ${
                     active ? 'text-ink' : 'text-slate-body hover:text-ink'
                   }`}
                   style={{ fontWeight: active ? 650 : 500 }}

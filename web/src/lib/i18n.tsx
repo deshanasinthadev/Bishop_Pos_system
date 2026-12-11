@@ -57,12 +57,13 @@ export const dict = {
     'lang.si': 'සිංහල',
 
     'hero.badge': 'Repairs · Hardware · Software',
-    'hero.title1': 'Precision PC repairs,',
-    'hero.title2': 'hardware & custom software.',
+    'hero.title1': 'The Only Shop Combining',
+    'hero.title2': 'Expert PC Repairs & Custom Software.',
     'hero.lead':
-      'Board-level PC repair, genuine parts and software built for your business — all under one roof in Trincomalee. Track every job live.',
-    'hero.ctaPrimary': 'Track my repair',
+      'As the only shop handling both precision PC diagnostics and bespoke software engineering, we fix what’s broken and build what you need.',
+
     'hero.ctaSecondary': 'Message on WhatsApp',
+    'hero.workCta': 'Check out our work.',
     'hero.trust1': 'Live job tracking',
     'hero.trust2': 'No account needed',
     'hero.trust3': 'Genuine hardware',
@@ -428,15 +429,17 @@ export const dict = {
     'lang.si': 'සිංහල',
 
     'hero.badge': 'අලුත්වැඩියා · හාඩ්වෙයර් · සොෆ්ට්වෙයර්',
-    'hero.title1': 'නිවැරදි PC අලුත්වැඩියා,',
-    'hero.title2': 'හාඩ්වෙයර් සහ Custom සොෆ්ට්වෙයර්.',
+    'hero.title1': 'නිවැරදි PC අලුත්වැඩියා සහ',
+    'hero.title2': 'Custom සොෆ්ට්වෙයර් එකම තැනකින්.',
     'hero.lead':
-      'ත්‍රිකුණාමලයේ එකම වහලක් යට — board-level PC අලුත්වැඩියා, සැබෑ අමතර කොටස් සහ ඔබේ ව්‍යාපාරයට ගැලපෙන සොෆ්ට්වෙයර්. සෑම වැඩක්ම සජීවීව නිරීක්ෂණය කරන්න.',
-    'hero.ctaPrimary': 'මගේ අලුත්වැඩියාව බලන්න',
+      'නිවැරදි PC රෝග විනිශ්චය සහ අභිරුචි සොෆ්ට්වෙයර් ඉංජිනේරුකරණය එකම වහලක් යට කරන එකම ස්ථානය අපයි — කැඩුණු දේ අපි හදනවා, ඔබට අවශ්‍ය දේ අපි ගොඩනගනවා.',
+
     'hero.ctaSecondary': 'WhatsApp හරහා පණිවිඩයක් යවන්න',
+    'hero.workCta': 'අපේ වැඩ බලන්න.',
     'hero.trust1': 'සජීවී තත්ත්ව බැලීම',
     'hero.trust2': 'ගිණුමක් අවශ්‍ය නැත',
     'hero.trust3': 'සැබෑ හාඩ්වෙයර්',
+
     'services.ask': 'අද ඔබට අවශ්‍ය කුමක්ද?',
     'services.askHint': 'එකක් තෝරන්න — අපි ඔබව එතනටම ගෙන යමු.',
     'services.repairTitle': 'PC අලුත්වැඩියා',
@@ -502,7 +505,6 @@ export const dict = {
     'repair.trust4': 'ඔබ ඉල්ලා නොසිටියොත් ගොනු වලට අත තැබීමක් නැත',
     'repair.hoursTitle': 'භාරදීමේ වේලාවන්',
     'repair.walkIn': 'පැමිණිය හැක, නමුත් වේලාවක් වෙන් කරගැනීමට පළමුව පණිවිඩයක් යවන්න.',
-
 
     'track.quickTitle': 'ඔබේ අලුත්වැඩියාවේ තත්ත්වය බලන්න',
     'track.quickPlaceholder': 'රිසිට් අංකය — උදා. BT-1042 හෝ SW-205',
