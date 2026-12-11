@@ -7,11 +7,11 @@ export const site = {
   /** Digits only, international format, no plus sign — used for wa.me links. */
   whatsapp: '94771234567',
   email: 'hello@bishoptechnologies.lk',
-  addressEn: 'Main Street, Trincomalee, Sri Lanka',
-  addressSi: 'ප්‍රධාන පාර, ත්‍රිකුණාමලය, ශ්‍රී ලංකාව',
+  addressEn: 'Main Street, Padukka, Sri Lanka',
+  addressSi: 'ප්‍රධාන පාර, පාදුක්ක, ශ්‍රී ලංකාව',
   hoursEn: 'Mon – Sat · 9:00 AM – 7:00 PM',
   hoursSi: 'සඳුදා – සෙනසුරාදා · පෙ.ව. 9:00 – ප.ව. 7:00',
-  mapUrl: 'https://maps.google.com/?q=Trincomalee+Sri+Lanka',
+  mapUrl: 'https://maps.google.com/?q=Padukka+Sri+Lanka',
   partners: ['Partner One', 'Partner Two'],
 } as const
 
@@ -57,10 +57,14 @@ export const dict = {
     'lang.si': 'සිංහල',
 
     'hero.badge': 'Repairs · Hardware · Software',
-    'hero.title1': 'The Only Shop Combining',
-    'hero.title2': 'Expert PC Repairs & Custom Software.',
-    'hero.lead':
-      'As the only shop handling both precision PC diagnostics and bespoke software engineering, we fix what’s broken and build what you need.',
+    'hero.title1': 'PC Repairs. Computer Parts.',
+    'hero.title2': 'Custom Software.',
+    'hero.lead': 'All in one place in Padukka.',
+    'hero.pill1': 'PC Repairs',
+    'hero.pill2': 'Computer Parts',
+    'hero.pill3': 'Custom Software',
+    'hero.artRepair': 'Repairs & parts',
+    'hero.artSoftware': 'Custom software',
 
     'hero.ctaSecondary': 'Message on WhatsApp',
     'hero.workCta': 'Check out our work.',
@@ -162,7 +166,7 @@ export const dict = {
     'picks.order': 'Order',
 
     'work.title': 'Recent builds',
-    'work.lead': 'Software we shipped for businesses around Trincomalee.',
+    'work.lead': 'Software we shipped for businesses around Padukka.',
     'work.view': 'Case studies',
 
     'home.whyTitle': 'Why shops and customers trust us',
@@ -429,10 +433,14 @@ export const dict = {
     'lang.si': 'සිංහල',
 
     'hero.badge': 'අලුත්වැඩියා · හාඩ්වෙයර් · සොෆ්ට්වෙයර්',
-    'hero.title1': 'නිවැරදි PC අලුත්වැඩියා සහ',
-    'hero.title2': 'Custom සොෆ්ට්වෙයර් එකම තැනකින්.',
-    'hero.lead':
-      'නිවැරදි PC රෝග විනිශ්චය සහ අභිරුචි සොෆ්ට්වෙයර් ඉංජිනේරුකරණය එකම වහලක් යට කරන එකම ස්ථානය අපයි — කැඩුණු දේ අපි හදනවා, ඔබට අවශ්‍ය දේ අපි ගොඩනගනවා.',
+    'hero.title1': 'PC අලුත්වැඩියා. පරිගණක කොටස්.',
+    'hero.title2': 'Custom සොෆ්ට්වෙයර්.',
+    'hero.lead': 'සියල්ලම එකම තැනක, පාදුක්ක.',
+    'hero.pill1': 'PC අලුත්වැඩියා',
+    'hero.pill2': 'පරිගණක කොටස්',
+    'hero.pill3': 'Custom සොෆ්ට්වෙයර්',
+    'hero.artRepair': 'අලුත්වැඩියා සහ කොටස්',
+    'hero.artSoftware': 'Custom සොෆ්ට්වෙයර්',
 
     'hero.ctaSecondary': 'WhatsApp හරහා පණිවිඩයක් යවන්න',
     'hero.workCta': 'අපේ වැඩ බලන්න.',
@@ -534,7 +542,7 @@ export const dict = {
     'picks.order': 'ඇණවුම් කරන්න',
 
     'work.title': 'නවතම නිර්මාණ',
-    'work.lead': 'ත්‍රිකුණාමලයේ ව්‍යාපාර සඳහා අප නිර්මාණය කළ සොෆ්ට්වෙයර්.',
+    'work.lead': 'පාදුක්ක අවට ව්‍යාපාර සඳහා අප නිර්මාණය කළ සොෆ්ට්වෙයර්.',
     'work.view': 'විස්තර බලන්න',
 
     'home.whyTitle': 'ව්‍යාපාර සහ පාරිභෝගිකයන් අප විශ්වාස කරන්නේ ඇයි',

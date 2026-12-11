@@ -41,16 +41,16 @@ function Hero() {
         aria-hidden="true"
       />
 
-      <div className="wrap relative pb-10 pt-9 sm:pb-14 sm:pt-14">
-        <div className="grid grid-cols-1 items-start gap-9 lg:grid-cols-[1.02fr_.98fr] lg:gap-14">
-          {/* ---------------- left: pitch + service picker ---------------- */}
+      <div className="wrap relative pb-10 pt-8 sm:pb-14 sm:pt-12">
+        <div className="grid grid-cols-1 items-center gap-6 lg:grid-cols-[1.04fr_.96fr] lg:gap-10">
+          {/* ---------------- left: the pitch ---------------- */}
           <div className="min-w-0">
             <div className="inline-flex animate-[fade-up_.6s_cubic-bezier(.22,1,.36,1)_both] items-center gap-2 rounded-full border border-line bg-white/90 px-3 py-1.5 shadow-[0_6px_20px_-16px_rgba(19,34,31,.6)]">
               <span className="dot-live" />
               <span className="text-[11px] text-slate-body" style={{ fontWeight: 600 }}>{t('hero.badge')}</span>
             </div>
 
-            <h1 className="mt-3.5 text-[27px] leading-[1.08] sm:text-[42px] sm:leading-[1.05] lg:text-[46px]">
+            <h1 className="mt-3.5 text-[30px] leading-[1.07] sm:text-[42px] sm:leading-[1.05] lg:text-[46px] lg:leading-[1.04]">
               <span className="block animate-[fade-up_.7s_cubic-bezier(.22,1,.36,1)_both]">{t('hero.title1')}</span>
               <span
                 className="block animate-[fade-up_.7s_cubic-bezier(.22,1,.36,1)_both] bg-[linear-gradient(100deg,#13221F_10%,#1B5E4B_58%,#10B981_96%)] bg-clip-text text-transparent"
@@ -68,15 +68,8 @@ function Hero() {
             </p>
 
             <div
-              className="mt-7 animate-[fade-up_.7s_cubic-bezier(.22,1,.36,1)_both]"
-              style={{ animationDelay: '240ms' }}
-            >
-              <ServicePicker />
-            </div>
-
-            <div
               className="mt-6 flex animate-[fade-up_.7s_cubic-bezier(.22,1,.36,1)_both] flex-col gap-2.5 sm:flex-row sm:items-center"
-              style={{ animationDelay: '320ms' }}
+              style={{ animationDelay: '250ms' }}
             >
               <button type="button" onClick={() => navigate('/software', { hash: 'work' })} className="btn btn-primary group">
                 {t('hero.workCta')}
@@ -86,26 +79,99 @@ function Hero() {
                 <WhatsAppIcon size={16} />
                 {t('hero.ctaSecondary')}
               </a>
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-                {[t('hero.trust1'), t('hero.trust2')].map((item) => (
-                  <span key={item} className="inline-flex items-center gap-1.5 text-[11.5px] text-slate-body" style={{ fontWeight: 550 }}>
-                    <span className="grid h-4 w-4 place-items-center rounded-full bg-mint text-emerald-deep">
-                      <Check size={10} strokeWidth={3.4} />
-                    </span>
-                    {item}
+            </div>
+
+            <div
+              className="mt-4 flex animate-[fade-up_.7s_cubic-bezier(.22,1,.36,1)_both] flex-wrap items-center gap-x-4 gap-y-2"
+              style={{ animationDelay: '330ms' }}
+            >
+              {[t('hero.trust1'), t('hero.trust2')].map((item) => (
+                <span key={item} className="inline-flex items-center gap-1.5 text-[11.5px] text-slate-body" style={{ fontWeight: 550 }}>
+                  <span className="grid h-4 w-4 place-items-center rounded-full bg-mint text-emerald-deep">
+                    <Check size={10} strokeWidth={3.4} />
                   </span>
-                ))}
-              </div>
+                  {item}
+                </span>
+              ))}
             </div>
           </div>
 
-          {/* ---------------- right: live workshop panel ---------------- */}
-          <div className="relative min-w-0 animate-[fade-up_.85s_cubic-bezier(.22,1,.36,1)_both]" style={{ animationDelay: '200ms' }}>
-            <HeroPanel />
+          {/* ---------------- right: the two crafts, side by side ---------------- */}
+          <div
+            className="relative min-w-0 animate-[fade-up_.85s_cubic-bezier(.22,1,.36,1)_both]"
+            style={{ animationDelay: '200ms' }}
+          >
+            <HeroArt />
           </div>
+        </div>
+
+        {/* ---------------- the picker, full width under both columns ---------------- */}
+        <div
+          className="mt-8 animate-[fade-up_.7s_cubic-bezier(.22,1,.36,1)_both] sm:mt-10"
+          style={{ animationDelay: '300ms' }}
+        >
+          <ServicePicker />
         </div>
       </div>
     </section>
+  )
+}
+
+/* the two uploaded renders: repair on the left, software on the right */
+function HeroArt() {
+  const { t, navigate } = useApp()
+  return (
+    <div className="relative mx-auto w-full max-w-[420px] sm:max-w-[480px] lg:max-w-none">
+      {/* soft cloud glow behind the pair */}
+      <div
+        className="pointer-events-none absolute inset-x-4 top-8 bottom-10 rounded-[999px] bg-[radial-gradient(ellipse_at_50%_60%,rgba(16,185,129,.16),rgba(27,94,75,.06)_48%,transparent_72%)] blur-2xl"
+        aria-hidden="true"
+      />
+
+      <div className="relative grid grid-cols-2 items-end gap-2 sm:gap-4">
+        <button
+          type="button"
+          onClick={() => navigate('/repair')}
+          className="group relative block rounded-[22px] text-left outline-none transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-1.5 focus-visible:ring-2 focus-visible:ring-emerald/50 focus-visible:ring-offset-2 active:scale-[0.98]"
+          aria-label={t('hero.artRepair')}
+        >
+          <img
+            src="/hero/repair.webp"
+            alt={t('hero.artRepair')}
+            width={760}
+            height={760}
+            loading="eager"
+            decoding="async"
+            className="h-auto w-full drop-shadow-[0_18px_28px_rgba(19,34,31,.16)]"
+          />
+          <span className="mt-1 flex items-center justify-center gap-1.5 rounded-full border border-line bg-white/85 px-2 py-1 text-[10px] backdrop-blur-sm sm:gap-2 sm:px-3 sm:py-1.5 sm:text-[11px]">
+            <Wrench size={11} className="shrink-0 text-emerald-deep" />
+            <span className="truncate text-ink" style={{ fontWeight: 650 }}>{t('hero.artRepair')}</span>
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => navigate('/software')}
+          className="group relative block rounded-[22px] text-left outline-none transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-1.5 focus-visible:ring-2 focus-visible:ring-emerald/50 focus-visible:ring-offset-2 active:scale-[0.98]"
+          aria-label={t('hero.artSoftware')}
+        >
+          <img
+            src="/hero/software.webp"
+            alt={t('hero.artSoftware')}
+            width={760}
+            height={760}
+            loading="eager"
+            decoding="async"
+            className="h-auto w-full drop-shadow-[0_18px_28px_rgba(19,34,31,.16)]"
+          />
+          <span className="mt-1 flex items-center justify-center gap-1.5 rounded-full border border-line bg-white/85 px-2 py-1 text-[10px] backdrop-blur-sm sm:gap-2 sm:px-3 sm:py-1.5 sm:text-[11px]">
+            <Cpu size={11} className="shrink-0 text-emerald-deep" />
+            <span className="truncate text-ink" style={{ fontWeight: 650 }}>{t('hero.artSoftware')}</span>
+          </span>
+        </button>
+      </div>
+    </div>
   )
 }
 
@@ -312,9 +378,8 @@ function ServicePicker() {
       <p className="text-[14px] leading-snug text-ink sm:text-[15px]" style={{ fontWeight: 640 }}>
         {t('services.ask')}
       </p>
-      <p className="mt-1 text-[11.5px] text-muted">{t('services.askHint')}</p>
 
-      <div className="mt-3 grid grid-cols-2 gap-2">
+      <div className="mt-3 grid grid-cols-2 gap-2 lg:grid-cols-4">
         {services.map((svc) => {
           const active = selected === svc.key
           const Icon = svc.icon
@@ -353,14 +418,19 @@ function ServicePicker() {
         })}
       </div>
 
-      <button
-        type="button"
-        onClick={() => navigate(chosen.to)}
-        className="btn btn-primary mt-2.5 w-full gap-1.5"
-      >
-        {t(chosen.ctaKey as never)}
-        <ArrowRight size={15} />
-      </button>
+      <div className="mt-2.5 flex flex-col gap-2 sm:flex-row sm:items-center">
+        <button
+          type="button"
+          onClick={() => navigate(chosen.to)}
+          className="btn btn-primary w-full gap-1.5 sm:w-auto"
+        >
+          {t(chosen.ctaKey as never)}
+          <ArrowRight size={15} />
+        </button>
+        <p className="text-[11px] text-muted sm:ml-1">
+          {t('services.askHint')}
+        </p>
+      </div>
 
       {/* tracking lives here so nobody has to hunt for it */}
       <div className="mt-3.5 border-t border-line/80 pt-3">

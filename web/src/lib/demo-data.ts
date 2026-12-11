@@ -233,7 +233,7 @@ export const demoProjects: Project[] = [
     id: 'w2',
     title: 'Ceylon Bites Ordering',
     title_si: 'සිලෝන් බයිට්ස් ඇණවුම්',
-    client: 'Ceylon Bites · Trincomalee',
+    client: 'Ceylon Bites · Padukka',
     summary: 'Bilingual restaurant site with a WhatsApp order menu and a kitchen-side order queue.',
     summary_si: 'WhatsApp ඇණවුම් මෙනුව සහ මුළුතැන්ගේ පොලිම සමඟ ද්විභාෂා අවන්හල් අඩවියක්.',
     tags: ['Website', 'Sinhala', 'WhatsApp'],
