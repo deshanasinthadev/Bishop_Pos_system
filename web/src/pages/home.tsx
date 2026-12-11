@@ -115,8 +115,8 @@ function Hero() {
 function HeroArt() {
   const { t, navigate } = useApp()
   const cards = [
-    { key: 'repair', to: '/repair', img: '/hero/repair.webp', labelKey: 'hero.artRepair', subKey: 'hero.artRepairSub', icon: Wrench },
-    { key: 'software', to: '/software', img: '/hero/software.webp', labelKey: 'hero.artSoftware', subKey: 'hero.artSoftwareSub', icon: Cpu },
+    { key: 'repair', to: '/repair', img: '/hero/repair.webp', labelKey: 'hero.artRepair' },
+    { key: 'software', to: '/software', img: '/hero/software.webp', labelKey: 'hero.artSoftware' },
   ] as const
 
   return (
@@ -129,7 +129,6 @@ function HeroArt() {
 
       <div className="relative grid grid-cols-2 items-stretch gap-2.5 sm:gap-4">
         {cards.map((card) => {
-          const Icon = card.icon
           return (
             <button
               key={card.key}
@@ -148,14 +147,15 @@ function HeroArt() {
                 className="h-auto w-full drop-shadow-[0_14px_22px_rgba(19,34,31,.14)] transition-transform duration-[520ms] ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-[1.05]"
               />
 
-              <span className="mt-1.5 flex min-h-[46px] items-center justify-center gap-1.5 rounded-[12px] bg-emerald-deep px-2 text-white shadow-[0_10px_22px_-14px_rgba(27,94,75,.85)] transition-all duration-300 group-hover:bg-emerald sm:mt-2 sm:min-h-[52px] sm:gap-2 sm:px-3">
-                <Icon size={14} className="shrink-0 text-white/85 sm:hidden" />
-                <Icon size={16} className="hidden shrink-0 text-white/85 sm:block" />
+              <span className="btn btn-primary mt-1.5 w-full gap-1.5 px-2 sm:mt-2 sm:gap-2 sm:px-3">
                 <span
-                  className="min-w-0 text-balance text-[11.5px] leading-[1.25] sm:text-[13.5px]"
-                  style={{ fontWeight: 680, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}
+                  className="min-w-0 text-balance text-[12px] leading-[1.25] sm:text-[13.5px]"
+                  style={{ fontWeight: 620, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}
                 >
                   {t(card.labelKey)}
+                </span>
+                <span className="arrow-nudge grid shrink-0 place-items-center">
+                  <ArrowRight size={16} />
                 </span>
               </span>
             </button>
@@ -269,74 +269,6 @@ function PulseStat({ value, label }: { value: number; label: string }) {
       </p>
       <p className="mt-1.5 text-[9px] leading-tight text-white/50">{label}</p>
     </div>
-  )
-}
-
-/* ------------------------------- pillars ------------------------------- */
-
-function Pillars() {
-  const { t, navigate } = useApp()
-  const cards = [
-    {
-      key: 'tracker',
-      icon: Wrench,
-      title: t('pillars.trackerTitle'),
-      body: t('pillars.trackerBody'),
-      cta: t('pillars.trackerCta'),
-      to: '/track' as const,
-      accent: 'from-[#12251f] to-[#1B5E4B]',
-    },
-    {
-      key: 'store',
-      icon: Store,
-      title: t('pillars.storeTitle'),
-      body: t('pillars.storeBody'),
-      cta: t('pillars.storeCta'),
-      to: '/store' as const,
-      accent: 'from-[#14232a] to-[#0d6b4b]',
-    },
-    {
-      key: 'software',
-      icon: Layers,
-      title: t('pillars.softwareTitle'),
-      body: t('pillars.softwareBody'),
-      cta: t('pillars.softwareCta'),
-      to: '/software' as const,
-      accent: 'from-[#101f1c] to-[#2f7d63]',
-    },
-  ]
-
-  return (
-    <section className="bg-white py-12 sm:py-16">
-      <div className="wrap">
-        <SectionHead eyebrow={t('hero.badge')} title={t('pillars.title')} lead={t('pillars.lead')} />
-        <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
-          {cards.map((card, i) => (
-            <Reveal key={card.key} delay={i * 90}>
-              <button
-                type="button"
-                onClick={() => navigate(card.to)}
-                className="group relative flex h-full w-full flex-col overflow-hidden rounded-[22px] border border-line bg-white p-5 text-left transition-all duration-[420ms] ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-1 hover:border-line-strong hover:shadow-[0_28px_60px_-38px_rgba(19,34,31,.75)] active:scale-[0.99] sm:p-6"
-              >
-                <div
-                  className={`pointer-events-none absolute -right-10 -top-10 h-32 w-32 rounded-full bg-gradient-to-br ${card.accent} opacity-0 blur-2xl transition-opacity duration-500 group-hover:opacity-[0.14]`}
-                  aria-hidden="true"
-                />
-                <span className="relative grid h-12 w-12 place-items-center rounded-[14px] bg-ink text-white shadow-[0_12px_24px_-14px_rgba(19,34,31,.9)] transition-transform duration-500 group-hover:scale-[1.04]">
-                  <card.icon size={21} strokeWidth={1.9} />
-                </span>
-                <h3 className="relative mt-4 text-[17px] leading-snug sm:text-[18.5px]">{card.title}</h3>
-                <p className="relative mt-2 flex-1 text-[13px] leading-relaxed text-slate-body">{card.body}</p>
-                <span className="relative mt-4 inline-flex items-center gap-1.5 text-[12.5px] text-emerald-deep transition-all duration-300 group-hover:gap-2.5" style={{ fontWeight: 650 }}>
-                  {card.cta}
-                  <ArrowRight size={14} />
-                </span>
-              </button>
-            </Reveal>
-          ))}
-        </div>
-      </div>
-    </section>
   )
 }
 
