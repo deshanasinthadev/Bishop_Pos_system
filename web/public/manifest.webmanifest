@@ -1,0 +1,13 @@
+{
+  "name": "Bishop Technologies",
+  "short_name": "Bishop",
+  "description": "PC repairs, computer parts and custom software in Padukka.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#FFFFFF",
+  "theme_color": "#13221F",
+  "icons": [
+    { "src": "/brand/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/brand/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }
+  ]
+}

@@ -1,0 +1,2 @@
+# SPA fallback (Cloudflare Pages honours this file for 404s).
+/* /index.html 200
