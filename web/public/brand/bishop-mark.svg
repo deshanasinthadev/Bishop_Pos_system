@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" role="img" aria-label="Bishop Technologies">
+  <rect width="120" height="120" rx="26" fill="#13221F"/>
+  <!-- isometric laptop: lid + base -->
+  <path d="M32 30h44a5 5 0 0 1 5 5v38l-54 14V35a5 5 0 0 1 5-5z" fill="none" stroke="#7EE0B4" stroke-opacity=".55" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M27 87l34-9 32 12-34 9-32-12z" fill="none" stroke="#7EE0B4" stroke-opacity=".4" stroke-width="3" stroke-linejoin="round"/>
+  <!-- circuit traces -->
+  <g stroke="#10B981" stroke-width="2" stroke-opacity=".75" fill="none" stroke-linecap="round">
+    <path d="M40 42h14v10"/>
+    <path d="M70 44h-8v12h-6"/>
+    <path d="M40 66h10l6 6"/>
+    <path d="M74 62v14h-8"/>
+  </g>
+  <g fill="#10B981">
+    <circle cx="40" cy="42" r="2.6"/>
+    <circle cx="70" cy="44" r="2.6"/>
+    <circle cx="74" cy="62" r="2.6"/>
+    <circle cx="56" cy="78" r="2.4"/>
+  </g>
+  <!-- chess bishop silhouette -->
+  <path d="M60 33.5c2.6 0 4.6 2 4.6 4.5 0 2-1.2 3.6-2.9 4.3 3.3 2.6 5 6.2 5 10.2 0 3.4-1.1 6.2-3 8.3h6.9c1 0 1.7.8 1.7 1.8s-.7 1.8-1.7 1.8H57.8c-1 0-1.8-.8-1.8-1.8s.8-1.8 1.8-1.8h4.4c-2.3-2.3-3.6-5.4-3.6-8.9 0-4.1 1.9-7.7 5.1-10.2a4.5 4.5 0 0 1-2.8-4.2c0-2.5 2-4.5 4.5-4.5z" fill="#F4F6F6"/>
+  <path d="M52 74h16l3 8H49l3-8z" fill="#F4F6F6"/>
+</svg>

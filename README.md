@@ -1,6 +1,14 @@
 # BISHOP POS
 
-BISHOP POS is the local desktop workspace for Bishop Technologies. It uses Electron, React, TypeScript and SQLite and runs without an internet connection. WhatsApp opens in the browser when an operator chooses it.
+BISHOP POS is the local desktop workspace for Bishop Technologies.
+
+> **Public website:** the customer-facing site — live repair tracker, POS-synced
+> store with WhatsApp checkout, software studio page and a partner control panel
+> — lives in [`web/`](web/README.md). It is a separate React + Supabase app and
+> is deployed to Cloudflare Pages; see [web/docs/DEPLOY.md](web/docs/DEPLOY.md).
+
+BISHOP POS itself uses Electron, React, TypeScript and SQLite and runs without an
+internet connection. WhatsApp opens in the browser when an operator chooses it.
 
 ## Windows
 

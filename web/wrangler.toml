@@ -1,0 +1,9 @@
+# Cloudflare Pages project for the Bishop Technologies website.
+# Cloudflare → Workers & Pages → Create → Pages → Connect to Git, then set:
+#   Build command:  npm run build
+#   Build output:   dist
+#   Root directory: web
+# and add VITE_SUPABASE_URL + VITE_SUPABASE_ANON_KEY as build variables.
+name = "bishop-technologies"
+compatibility_date = "2026-01-01"
+pages_build_output_dir = "dist"

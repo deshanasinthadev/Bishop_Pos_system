@@ -1,0 +1,32 @@
+# Deep-link + SPA fallback for Cloudflare Pages / Netlify.
+# The site is a single-page app: /track, /store, /admin all serve index.html.
+/*
+  X-Frame-Options: SAMEORIGIN
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: geolocation=(), microphone=(), camera=()
+  Strict-Transport-Security: max-age=63072000; includeSubDomains; preload
+
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+
+/brand/*
+  Cache-Control: public, max-age=604800
+
+/
+  Cache-Control: public, max-age=0, must-revalidate
+
+/track
+  Cache-Control: public, max-age=0, must-revalidate
+
+/store
+  Cache-Control: public, max-age=0, must-revalidate
+
+/software
+  Cache-Control: public, max-age=0, must-revalidate
+
+/contact
+  Cache-Control: public, max-age=0, must-revalidate
+
+/admin
+  Cache-Control: no-store
