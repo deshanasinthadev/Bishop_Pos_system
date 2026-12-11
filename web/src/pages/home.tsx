@@ -114,56 +114,53 @@ function Hero() {
 /* the two uploaded renders: repair on the left, software on the right */
 function HeroArt() {
   const { t, navigate } = useApp()
+  const cards = [
+    { key: 'repair', to: '/repair', img: '/hero/repair.webp', labelKey: 'hero.artRepair', subKey: 'hero.artRepairSub', icon: Wrench },
+    { key: 'software', to: '/software', img: '/hero/software.webp', labelKey: 'hero.artSoftware', subKey: 'hero.artSoftwareSub', icon: Cpu },
+  ] as const
+
   return (
-    <div className="relative mx-auto w-full max-w-[420px] sm:max-w-[480px] lg:max-w-none">
+    <div className="relative mx-auto w-full max-w-[460px] sm:max-w-[520px] lg:max-w-none">
       {/* soft cloud glow behind the pair */}
       <div
         className="pointer-events-none absolute inset-x-4 top-8 bottom-10 rounded-[999px] bg-[radial-gradient(ellipse_at_50%_60%,rgba(16,185,129,.16),rgba(27,94,75,.06)_48%,transparent_72%)] blur-2xl"
         aria-hidden="true"
       />
 
-      <div className="relative grid grid-cols-2 items-end gap-2 sm:gap-4">
-        <button
-          type="button"
-          onClick={() => navigate('/repair')}
-          className="group relative block rounded-[22px] text-left outline-none transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-1.5 focus-visible:ring-2 focus-visible:ring-emerald/50 focus-visible:ring-offset-2 active:scale-[0.98]"
-          aria-label={t('hero.artRepair')}
-        >
-          <img
-            src="/hero/repair.webp"
-            alt={t('hero.artRepair')}
-            width={760}
-            height={760}
-            loading="eager"
-            decoding="async"
-            className="h-auto w-full drop-shadow-[0_18px_28px_rgba(19,34,31,.16)]"
-          />
-          <span className="mt-1 flex items-center justify-center gap-1.5 rounded-full border border-line bg-white/85 px-2 py-1 text-[10px] backdrop-blur-sm sm:gap-2 sm:px-3 sm:py-1.5 sm:text-[11px]">
-            <Wrench size={11} className="shrink-0 text-emerald-deep" />
-            <span className="truncate text-ink" style={{ fontWeight: 650 }}>{t('hero.artRepair')}</span>
-          </span>
-        </button>
+      <div className="relative grid grid-cols-2 items-stretch gap-2.5 sm:gap-4">
+        {cards.map((card) => {
+          const Icon = card.icon
+          return (
+            <button
+              key={card.key}
+              type="button"
+              onClick={() => navigate(card.to)}
+              className="group relative flex flex-col overflow-hidden rounded-[18px] border border-line bg-white/70 p-1.5 text-left outline-none backdrop-blur-sm transition-all duration-[420ms] ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-1.5 hover:border-emerald/40 hover:bg-white hover:shadow-[0_22px_42px_-32px_rgba(19,34,31,.7)] focus-visible:ring-2 focus-visible:ring-emerald/50 focus-visible:ring-offset-2 active:scale-[0.98] sm:p-2"
+              aria-label={t(card.labelKey)}
+            >
+              <img
+                src={card.img}
+                alt=""
+                width={700}
+                height={700}
+                loading="eager"
+                decoding="async"
+                className="h-auto w-full drop-shadow-[0_14px_22px_rgba(19,34,31,.14)] transition-transform duration-[520ms] ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-[1.05]"
+              />
 
-        <button
-          type="button"
-          onClick={() => navigate('/software')}
-          className="group relative block rounded-[22px] text-left outline-none transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-1.5 focus-visible:ring-2 focus-visible:ring-emerald/50 focus-visible:ring-offset-2 active:scale-[0.98]"
-          aria-label={t('hero.artSoftware')}
-        >
-          <img
-            src="/hero/software.webp"
-            alt={t('hero.artSoftware')}
-            width={760}
-            height={760}
-            loading="eager"
-            decoding="async"
-            className="h-auto w-full drop-shadow-[0_18px_28px_rgba(19,34,31,.16)]"
-          />
-          <span className="mt-1 flex items-center justify-center gap-1.5 rounded-full border border-line bg-white/85 px-2 py-1 text-[10px] backdrop-blur-sm sm:gap-2 sm:px-3 sm:py-1.5 sm:text-[11px]">
-            <Cpu size={11} className="shrink-0 text-emerald-deep" />
-            <span className="truncate text-ink" style={{ fontWeight: 650 }}>{t('hero.artSoftware')}</span>
-          </span>
-        </button>
+              <span className="mt-1 flex min-h-[46px] items-center justify-center gap-1.5 rounded-[12px] bg-ink px-2 text-white transition-colors duration-300 group-hover:bg-emerald-deep sm:mt-1.5 sm:min-h-[52px] sm:gap-2 sm:px-3">
+                <Icon size={14} className="shrink-0 text-emerald-bright sm:hidden" />
+                <Icon size={16} className="hidden shrink-0 text-emerald-bright sm:block" />
+                <span
+                  className="min-w-0 text-balance text-[11.5px] leading-[1.25] sm:text-[13.5px]"
+                  style={{ fontWeight: 680, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}
+                >
+                  {t(card.labelKey)}
+                </span>
+              </span>
+            </button>
+          )
+        })}
       </div>
     </div>
   )
