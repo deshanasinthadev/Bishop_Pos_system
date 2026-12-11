@@ -10,6 +10,7 @@ import {
   Globe2,
   Layers,
   MapPin,
+  Search,
   MonitorSmartphone,
   ShieldCheck,
   Store,
@@ -105,13 +106,6 @@ function Hero() {
           </div>
         </div>
 
-        {/* ---------------- the picker, full width under both columns ---------------- */}
-        <div
-          className="mt-8 animate-[fade-up_.7s_cubic-bezier(.22,1,.36,1)_both] sm:mt-10"
-          style={{ animationDelay: '300ms' }}
-        >
-          <ServicePicker />
-        </div>
       </div>
     </section>
   )
@@ -349,100 +343,134 @@ function Pillars() {
   )
 }
 
-/* --------------------- the "what do you need?" picker --------------------- */
+const services = [
+  { key: 'repair', to: '/repair', icon: Wrench, titleKey: 'services.repairTitle', bodyKey: 'services.repairBody' },
+  { key: 'store', to: '/store', icon: Store, titleKey: 'services.storeTitle', bodyKey: 'services.storeBody' },
+  { key: 'web', to: '/software', icon: Globe2, titleKey: 'services.webTitle', bodyKey: 'services.webBody' },
+  { key: 'pos', to: '/software', icon: MonitorSmartphone, titleKey: 'services.posTitle', bodyKey: 'services.posBody' },
+] as const
 
-type ServiceKey = 'repair' | 'store' | 'software'
+/* --------------------- track a repair or a project --------------------- */
 
-/** Four services, ordered by how often a walk-in actually needs them. */
-export const services: {
-  key: string
-  to: string
-  icon: typeof Wrench
-  titleKey: string
-  bodyKey: string
-  ctaKey: string
-}[] = [
-  { key: 'repair', to: '/repair', icon: Wrench, titleKey: 'services.repairTitle', bodyKey: 'services.repairBody', ctaKey: 'services.repairCta' },
-  { key: 'store', to: '/store', icon: Store, titleKey: 'services.storeTitle', bodyKey: 'services.storeBody', ctaKey: 'services.storeCta' },
-  { key: 'web', to: '/software', icon: Globe2, titleKey: 'services.webTitle', bodyKey: 'services.webBody', ctaKey: 'services.webCta' },
-  { key: 'pos', to: '/software', icon: MonitorSmartphone, titleKey: 'services.posTitle', bodyKey: 'services.posBody', ctaKey: 'services.posCta' },
-]
+function fillTrackSearch(ref: string) {
+  const input = document.querySelector<HTMLInputElement>('input[aria-label]')
+  if (!input) return
+  const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set
+  setter?.call(input, ref)
+  input.dispatchEvent(new Event('input', { bubbles: true }))
+  input.focus()
+}
 
-function ServicePicker() {
-  const { t, navigate } = useApp()
-  const [selected, setSelected] = useState<ServiceKey>('repair')
-  const chosen = services.find((svc) => svc.key === selected) ?? services[0]
-
+function TrackingBand() {
+  const { t } = useApp()
   return (
-    <div className="rounded-[22px] border border-line bg-white/85 p-3 shadow-[0_18px_44px_-34px_rgba(19,34,31,.65)] backdrop-blur-sm sm:p-4">
-      <p className="text-[14px] leading-snug text-ink sm:text-[15px]" style={{ fontWeight: 640 }}>
-        {t('services.ask')}
-      </p>
-
-      <div className="mt-3 grid grid-cols-2 gap-2 lg:grid-cols-4">
-        {services.map((svc) => {
-          const active = selected === svc.key
-          const Icon = svc.icon
-          return (
-            <button
-              key={svc.key}
-              type="button"
-              onClick={() => setSelected(svc.key as ServiceKey)}
-              aria-pressed={active}
-              className={`group relative flex items-start gap-2.5 rounded-[14px] border p-2.5 text-left transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.98] ${
-                active
-                  ? 'border-ink/80 bg-ink text-white shadow-[0_14px_26px_-18px_rgba(19,34,31,.9)]'
-                  : 'border-line bg-white text-ink hover:border-line-strong hover:bg-mist/60'
-              }`}
-            >
-              <span
-                className={`grid h-8 w-8 shrink-0 place-items-center rounded-[9px] transition-colors duration-300 ${
-                  active ? 'bg-white/15 text-emerald-bright' : 'bg-mist text-emerald-deep'
-                }`}
+    <section className="relative border-y border-line bg-mist/70">
+      <div className="pointer-events-none absolute inset-0 circuit opacity-50" aria-hidden="true" />
+      <div className="wrap relative py-4 sm:py-5">
+        <div className="mx-auto max-w-[760px]">
+          <div className="flex items-center justify-center gap-2">
+            <span className="grid h-5 w-5 place-items-center rounded-full bg-ink text-white">
+              <Search size={11} strokeWidth={2.8} />
+            </span>
+            <p className="text-[13px] text-ink sm:text-[13.5px]" style={{ fontWeight: 650 }}>
+              {t('trackBand.title')}
+            </p>
+          </div>
+          <p className="mx-auto mt-1 max-w-[560px] text-center text-[11px] leading-relaxed text-slate-body sm:text-[11.5px]">
+            {t('trackBand.hint')}
+          </p>
+          <div className="mt-2.5">
+            <TrackSearch variant="hero" />
+          </div>
+          <div className="mt-2 flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1">
+            <span className="text-[10.5px] text-muted">{t('trackBand.examples')}</span>
+            {['BT-1042', 'BT-1044', 'SW-205'].map((ref) => (
+              <button
+                key={ref}
+                type="button"
+                onClick={() => fillTrackSearch(ref)}
+                className="rounded-full border border-line bg-white px-2.5 py-1 font-tabular text-[10.5px] text-emerald-deep transition hover:border-emerald/40 hover:bg-white"
+                style={{ fontWeight: 650 }}
               >
-                <Icon size={15} strokeWidth={2} />
-              </span>
-              <span className="min-w-0">
-                <span className="block text-[11.5px] leading-tight" style={{ fontWeight: 650 }}>
-                  {t(svc.titleKey as never)}
-                </span>
-                <span
-                  className={`mt-0.5 block text-[9.5px] leading-[1.35] ${active ? 'text-white/55' : 'text-muted'}`}
-                  style={{ display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}
-                >
-                  {t(svc.bodyKey as never)}
-                </span>
-              </span>
-            </button>
-          )
-        })}
+                {ref}
+              </button>
+            ))}
+          </div>
+        </div>
       </div>
-
-      <div className="mt-2.5 flex flex-col gap-2 sm:flex-row sm:items-center">
-        <button
-          type="button"
-          onClick={() => navigate(chosen.to)}
-          className="btn btn-primary w-full gap-1.5 sm:w-auto"
-        >
-          {t(chosen.ctaKey as never)}
-          <ArrowRight size={15} />
-        </button>
-        <p className="text-[11px] text-muted sm:ml-1">
-          {t('services.askHint')}
-        </p>
-      </div>
-
-      {/* tracking lives here so nobody has to hunt for it */}
-      <div className="mt-3.5 border-t border-line/80 pt-3">
-        <p className="mb-2 text-[10px] uppercase tracking-[0.13em] text-muted" style={{ fontWeight: 650 }}>
-          {t('track.quickTitle')}
-        </p>
-        <TrackSearch variant="hero" />
-      </div>
-    </div>
+    </section>
   )
 }
 
+/* ------------------------ the store, as one big door ------------------------ */
+
+function StoreBanner() {
+  const { t, navigate } = useApp()
+  return (
+    <section className="bg-white py-6 sm:py-12">
+      <div className="wrap">
+        <button
+          type="button"
+          onClick={() => navigate('/store')}
+          className="group relative block w-full overflow-hidden rounded-[24px] border border-line bg-[linear-gradient(150deg,#F7FAF9_0%,#FFFFFF_46%,#EEF8F3_100%)] text-left shadow-[0_20px_50px_-40px_rgba(19,34,31,.7)] transition-all duration-[420ms] ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-1 hover:border-emerald/35 hover:shadow-[0_34px_70px_-42px_rgba(19,34,31,.55)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald/50 focus-visible:ring-offset-2 active:translate-y-0 active:scale-[0.995] sm:rounded-[30px]"
+        >
+          <span className="pointer-events-none absolute inset-0 circuit opacity-40" aria-hidden="true" />
+          <span
+            className="pointer-events-none absolute -right-10 top-1/2 hidden h-[280px] w-[280px] -translate-y-1/2 rounded-full bg-[radial-gradient(circle,rgba(16,185,129,.15),transparent_65%)] blur-2xl sm:block"
+            aria-hidden="true"
+          />
+
+          <span className="relative flex flex-col items-center px-4 pb-4 pt-3 sm:flex-row sm:gap-7 sm:px-9 sm:py-8 lg:gap-10">
+            <img
+              src="/hero/store.webp"
+              alt=""
+              width={700}
+              height={700}
+              loading="lazy"
+              decoding="async"
+              className="-mb-1 h-auto w-[112px] shrink-0 drop-shadow-[0_16px_26px_rgba(19,34,31,.16)] transition-transform duration-[520ms] ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-[1.04] sm:mb-0 sm:w-[200px] lg:w-[240px]"
+            />
+
+            <span className="min-w-0 flex-1 text-center sm:text-left">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-[#cbe8db] bg-white px-2.5 py-1 text-[9.5px] uppercase tracking-[0.14em] text-emerald-deep" style={{ fontWeight: 700 }}>
+                <span className="dot-live" />
+                {t('storeBanner.eyebrow')}
+              </span>
+              <span className="mt-1 block text-[19px] leading-[1.18] text-ink sm:mt-2 sm:text-[26px] lg:text-[29px]">
+                {t('storeBanner.title')}
+              </span>
+              <span className="mt-1.5 block max-w-[420px] text-[12.5px] leading-relaxed text-slate-body sm:text-[13.5px]">
+                {t('storeBanner.body')}
+              </span>
+
+              <span className="mt-3 flex flex-col items-stretch gap-2 sm:mt-4 sm:flex-row sm:items-center">
+                <span className="btn btn-primary w-full gap-1.5 sm:w-auto" aria-hidden="true">
+                  {t('storeBanner.cta')}
+                  <ArrowRight size={16} className="transition-transform duration-300 group-hover:translate-x-1" />
+                </span>
+                <span className="hidden items-center gap-3 sm:flex">
+                  {[t('storeBanner.trust1'), t('storeBanner.trust2')].map((item) => (
+                    <span key={item} className="inline-flex items-center gap-1.5 text-[11px] text-slate-body" style={{ fontWeight: 550 }}>
+                      <span className="grid h-3.5 w-3.5 place-items-center rounded-full bg-mint text-emerald-deep">
+                        <Check size={9} strokeWidth={3.6} />
+                      </span>
+                      {item}
+                    </span>
+                  ))}
+                </span>
+              </span>
+            </span>
+          </span>
+
+          {/* the whole card is a link: make that obvious on hover and touch */}
+          <span className="pointer-events-none absolute right-2.5 top-2.5 grid h-6 w-6 place-items-center rounded-full border border-line bg-white/90 text-ink shadow-sm sm:hidden" aria-hidden="true">
+            <ArrowUpRight size={14} />
+          </span>
+        </button>
+      </div>
+    </section>
+  )
+}
 
 /* ---------------------- four services overview strip ---------------------- */
 
@@ -476,10 +504,10 @@ function ServiceStrip() {
                     <Icon size={18} strokeWidth={1.95} />
                   </span>
                   <h3 className={`relative mt-3 text-[15px] leading-snug ${highlight ? 'text-white' : 'text-ink'}`}>
-                    {t(svc.titleKey as never)}
+                    {t(svc.titleKey)}
                   </h3>
                   <p className={`relative mt-1 flex-1 text-[11.5px] leading-relaxed ${highlight ? 'text-white/55' : 'text-slate-body'}`}>
-                    {t(svc.bodyKey as never)}
+                    {t(svc.bodyKey)}
                   </p>
                   <span
                     className={`relative mt-3 inline-flex items-center gap-1 text-[11.5px] transition-all duration-300 group-hover:gap-2 ${
@@ -765,6 +793,8 @@ export default function HomePage() {
   return (
     <>
       <Hero />
+      <TrackingBand />
+      <StoreBanner />
       <ServiceStrip />
       <Why />
       <Process />
