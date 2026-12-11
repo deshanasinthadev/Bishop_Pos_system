@@ -135,7 +135,7 @@ function HeroArt() {
               key={card.key}
               type="button"
               onClick={() => navigate(card.to)}
-              className="group relative flex flex-col overflow-hidden rounded-[18px] border border-line bg-white/70 p-1.5 text-left outline-none backdrop-blur-sm transition-all duration-[420ms] ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-1.5 hover:border-emerald/40 hover:bg-white hover:shadow-[0_22px_42px_-32px_rgba(19,34,31,.7)] focus-visible:ring-2 focus-visible:ring-emerald/50 focus-visible:ring-offset-2 active:scale-[0.98] sm:p-2"
+              className="group relative flex flex-col rounded-[18px] text-left outline-none transition-transform duration-[420ms] ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-1.5 focus-visible:ring-2 focus-visible:ring-emerald/50 focus-visible:ring-offset-2 active:scale-[0.98] sm:rounded-[22px]"
               aria-label={t(card.labelKey)}
             >
               <img
@@ -148,9 +148,9 @@ function HeroArt() {
                 className="h-auto w-full drop-shadow-[0_14px_22px_rgba(19,34,31,.14)] transition-transform duration-[520ms] ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-[1.05]"
               />
 
-              <span className="mt-1 flex min-h-[46px] items-center justify-center gap-1.5 rounded-[12px] bg-ink px-2 text-white transition-colors duration-300 group-hover:bg-emerald-deep sm:mt-1.5 sm:min-h-[52px] sm:gap-2 sm:px-3">
-                <Icon size={14} className="shrink-0 text-emerald-bright sm:hidden" />
-                <Icon size={16} className="hidden shrink-0 text-emerald-bright sm:block" />
+              <span className="mt-1.5 flex min-h-[46px] items-center justify-center gap-1.5 rounded-[12px] bg-emerald-deep px-2 text-white shadow-[0_10px_22px_-14px_rgba(27,94,75,.85)] transition-all duration-300 group-hover:bg-emerald sm:mt-2 sm:min-h-[52px] sm:gap-2 sm:px-3">
+                <Icon size={14} className="shrink-0 text-white/85 sm:hidden" />
+                <Icon size={16} className="hidden shrink-0 text-white/85 sm:block" />
                 <span
                   className="min-w-0 text-balance text-[11.5px] leading-[1.25] sm:text-[13.5px]"
                   style={{ fontWeight: 680, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}

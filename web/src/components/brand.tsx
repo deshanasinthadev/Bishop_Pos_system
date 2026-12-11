@@ -20,33 +20,16 @@ export function Logo({
 }) {
   return (
     <span className="inline-flex items-center gap-2.5 select-none">
-      <span
-        className="grid shrink-0 place-items-center overflow-hidden rounded-[10px] bg-ink"
+      <img
+        src="/brand/mark.webp"
+        alt=""
+        width={size}
+        height={size}
+        decoding="async"
+        className="shrink-0 object-contain"
         style={{ width: size, height: size }}
         aria-hidden="true"
-      >
-        <svg viewBox="0 0 120 120" width={size} height={size}>
-          <path
-            d="M32 30h44a5 5 0 0 1 5 5v38l-54 14V35a5 5 0 0 1 5-5z"
-            fill="none"
-            stroke="#7EE0B4"
-            strokeOpacity=".55"
-            strokeWidth="3.4"
-            strokeLinejoin="round"
-          />
-          <path d="M27 87l34-9 32 12-34 9-32-12z" fill="none" stroke="#7EE0B4" strokeOpacity=".4" strokeWidth="3.4" strokeLinejoin="round" />
-          <g stroke="#10B981" strokeWidth="2.4" strokeOpacity=".8" fill="none" strokeLinecap="round">
-            <path d="M40 42h14v10" />
-            <path d="M70 44h-8v12h-6" />
-            <path d="M40 66h10l6 6" />
-          </g>
-          <path
-            d="M60 33.5c2.6 0 4.6 2 4.6 4.5 0 2-1.2 3.6-2.9 4.3 3.3 2.6 5 6.2 5 10.2 0 3.4-1.1 6.2-3 8.3h6.9c1 0 1.7.8 1.7 1.8s-.7 1.8-1.7 1.8H57.8c-1 0-1.8-.8-1.8-1.8s.8-1.8 1.8-1.8h4.4c-2.3-2.3-3.6-5.4-3.6-8.9 0-4.1 1.9-7.7 5.1-10.2a4.5 4.5 0 0 1-2.8-4.2c0-2.5 2-4.5 4.5-4.5z"
-            fill="#F4F6F6"
-          />
-          <path d="M52 74h16l3 8H49l3-8z" fill="#F4F6F6" />
-        </svg>
-      </span>
+      />
       {showWordmark && (
         <span className="flex flex-col leading-none">
           <span
