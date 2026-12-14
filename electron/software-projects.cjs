@@ -31,7 +31,13 @@ function registerSoftwareProjects(api) {
 
   register('software:list', ['owner','admin'], () => ({
     clients: db().prepare('SELECT * FROM software_clients ORDER BY name COLLATE NOCASE').all(),
-    projects: db().prepare('SELECT p.id,p.project_no,p.client_id,c.name client_name,p.title,p.status,p.assigned_to,p.due_on,p.progress,p.quotation_minor,p.deposit_minor,p.version,p.updated_at,COALESCE((SELECT SUM(amount_minor) FROM software_payments x WHERE x.project_id=p.id),0) paid_minor FROM software_projects p JOIN software_clients c ON c.id=p.client_id ORDER BY p.updated_at DESC,p.id DESC').all(),
+    projects: db().prepare(`SELECT p.id,p.project_no,p.client_id,c.name client_name,p.title,p.status,p.assigned_to,p.due_on,p.progress,p.quotation_minor,p.deposit_minor,p.version,p.updated_at,
+      COALESCE((SELECT SUM(amount_minor) FROM software_payments x WHERE x.project_id=p.id),0) paid_minor,
+      COALESCE((SELECT SUM(total_minor) FROM software_invoices i WHERE i.project_id=p.id),0) invoiced_minor,
+      CASE WHEN EXISTS(SELECT 1 FROM software_invoices i WHERE i.project_id=p.id)
+        THEN COALESCE((SELECT SUM(total_minor) FROM software_invoices i WHERE i.project_id=p.id),0)
+        ELSE p.quotation_minor END - COALESCE((SELECT SUM(amount_minor) FROM software_payments x WHERE x.project_id=p.id),0) balance_minor
+      FROM software_projects p JOIN software_clients c ON c.id=p.client_id ORDER BY p.updated_at DESC,p.id DESC`).all(),
     outbox: db().prepare("SELECT state,COUNT(*) count FROM website_outbox GROUP BY state").all()
   }))
 

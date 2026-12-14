@@ -90,7 +90,7 @@ export function SoftwareDivision() {
   }
   const active = data.projects.filter(p => !['Completed','Deployed','Cancelled','Rejected'].includes(String(p.status))).length
   const billed = data.projects.reduce((sum,p) => sum+Number(p.quotation_minor||0),0)
-  const outstanding = data.projects.reduce((sum,p) => sum+Math.max(0,Number(p.quotation_minor||0)-Number(p.paid_minor||0)),0)
+  const outstanding = data.projects.reduce((sum,p) => sum+Math.max(0,Number(p.balance_minor ?? (Number(p.quotation_minor||0)-Number(p.paid_minor||0)))),0)
   const filtered = data.projects.filter(p => !statusFilter || p.status === statusFilter)
 
   return <div className="software-page">
@@ -101,7 +101,7 @@ export function SoftwareDivision() {
       <article className="metric-card"><span className="metric-icon blue"><Code2 size={18}/></span><div><small>Active projects</small><strong>{active}</strong></div></article>
       <article className="metric-card"><span className="metric-icon violet"><Users size={18}/></span><div><small>Clients</small><strong>{data.clients.length}</strong></div></article>
       <article className="metric-card"><span className="metric-icon green"><CircleDollarSign size={18}/></span><div><small>Quoted value</small><strong>{money(billed/100)}</strong></div></article>
-      <article className="metric-card"><span className="metric-icon amber"><FileText size={18}/></span><div><small>Unpaid against quotes</small><strong>{money(outstanding/100)}</strong></div></article>
+      <article className="metric-card"><span className="metric-icon amber"><FileText size={18}/></span><div><small>Outstanding project balance</small><strong>{money(outstanding/100)}</strong></div></article>
     </div>
     <section className="panel software-sync-note"><span className="metric-icon amber"><RotateCw size={18}/></span><div><strong>Website synchronization is safely paused</strong><p>POS-side changes are retained in the durable local outbox. The website repository does not currently publish the requested integration API contract, so no request format or endpoint is being guessed.</p><small>{data.outbox.reduce((n,row)=>n+Number(row.count||0),0)} queued event(s) · nothing has been transmitted</small></div><button className="button secondary" onClick={()=>void refresh()}><RotateCw size={15}/> Refresh</button></section>
 
