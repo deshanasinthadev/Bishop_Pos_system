@@ -3,6 +3,7 @@ const { registerRepairs } = require('./repairs.cjs')
 const { registerCommerce } = require('./commerce.cjs')
 const { registerInsights } = require('./insights.cjs')
 const { registerDocuments } = require('./documents.cjs')
+const { registerSoftwareProjects } = require('./software-projects.cjs')
 
 const minor = (value, label = 'amount') => {
   const parsed = Number(value)
@@ -68,6 +69,7 @@ function registerExtensions(context) {
   const commerce = registerCommerce({ ...api, ...repairs })
   const insights = registerInsights({ ...api, ...repairs, ...commerce })
   registerDocuments({ ...api, ...repairs, ...commerce, ...insights })
+  registerSoftwareProjects(api)
   context.register('users:active', ['owner'], ({ id, active }) => tx(() => {
     const userId = integer(id, 'staff ID')
     if (typeof active !== 'boolean') throw new Error('Invalid account status')

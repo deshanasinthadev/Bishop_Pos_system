@@ -1,6 +1,6 @@
 export type Role = 'owner' | 'admin' | 'cashier' | 'technician'
 export type Row = Record<string, unknown>
-export type FeaturePage = 'quotes' | 'diagnostics' | 'quality' | 'warranties' | 'cash' | 'activity' | 'restock'
+export type FeaturePage = 'quotes' | 'diagnostics' | 'quality' | 'warranties' | 'cash' | 'activity' | 'restock' | 'software'
 export interface SearchHit { id: number; title: string; detail: string; kind: 'Product' | 'Customer' | 'Invoice' | 'Repair'; category?: string }
 export interface Restock {
   recommendations: { id: number; name: string; sku: string; quantity: number; recommend: number; cost: number; priority: string }[]

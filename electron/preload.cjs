@@ -13,7 +13,9 @@ const features = new Set([
   'warranties:list', 'warranties:detail', 'warranties:create', 'warranties:claim',
   'cash:state', 'cash:open', 'cash:close', 'purchases:payment',
   'assistant:ask', 'restock:recommend', 'documents:output', 'customers:whatsapp',
-  'spreadsheet:export', 'spreadsheet:import', 'backup:list', 'backup:restore'
+  'spreadsheet:export', 'spreadsheet:import', 'backup:list', 'backup:restore',
+  'software:list', 'software:detail', 'software:clientSave', 'software:projectSave', 'software:milestoneSave',
+  'software:taskSave', 'software:payment', 'software:invoice', 'software:approval'
 ])
 
 contextBridge.exposeInMainWorld('bishop', Object.freeze({

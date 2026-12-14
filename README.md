@@ -54,6 +54,7 @@ To start with a separate empty workspace, launch the executable with `--bishop-d
 - Warranty Management tracks coverage from invoices and repairs, certificate printing, claims and replacement history.
 - Smart Diagnostics uses editable offline rules. The supervisor reviews suggested steps and records the confirmed diagnosis on the repair job.
 - Ask BISHOP answers supported questions from the local database with role restrictions. Restock Recommendations plans against an entered budget using recorded buying costs.
+- Software Division tracks separate clients, requirements, project quotes/status/progress, milestones, tasks, approval records, invoices, and deposit or partial payments. Software projects do not enter the repair lifecycle.
 - Financial Reports separates collected payments from recognized revenue. Product sales are recognized at checkout and upgraded repair jobs at delivery. Previous repair records retain their original amounts and status history. A historic delivered repair without reliable recognition data is excluded from the new repair-revenue totals.
 
 ## Shortcuts
@@ -84,4 +85,4 @@ npm run package:win
 
 The Electron smoke test uses a separate temporary workspace. Set `BISHOP_SCREENSHOTS` to a writable directory to capture the renderer at key checkpoints. For the packaged smoke test, pass the path to the packaged executable to `node tests/desktop-smoke.cjs`.
 
-See [UPGRADE_PROGRESS.md](UPGRADE_PROGRESS.md) for verification results and remaining acceptance checks.
+See [UPGRADE_PROGRESS.md](UPGRADE_PROGRESS.md), [IMPLEMENTATION-STATUS.md](IMPLEMENTATION-STATUS.md), and [INTEGRATION-STATUS.md](INTEGRATION-STATUS.md) for verification, implementation scope, synchronization blockers, and remaining acceptance checks.

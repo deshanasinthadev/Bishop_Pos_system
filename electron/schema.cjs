@@ -211,6 +211,57 @@ const migrations = [
       code_hash TEXT NOT NULL, expires_at INTEGER NOT NULL, failures INTEGER NOT NULL DEFAULT 0,
       PRIMARY KEY(user_id, purpose)
     );
+  `],
+  [8, `
+    CREATE TABLE software_clients (
+      id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL DEFAULT '', phone TEXT NOT NULL DEFAULT '',
+      organization TEXT NOT NULL DEFAULT '', notes TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+    );
+    CREATE TABLE software_projects (
+      id INTEGER PRIMARY KEY, project_no TEXT NOT NULL UNIQUE, client_id INTEGER NOT NULL REFERENCES software_clients(id),
+      title TEXT NOT NULL, requirements TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL CHECK(status IN ('Quoted','Awaiting Approval','Approved','In Progress','On Hold','Changes Requested','Completed','Deployed','Maintenance','Rejected','Cancelled')),
+      assigned_to TEXT NOT NULL DEFAULT '', start_on TEXT NOT NULL DEFAULT '', due_on TEXT NOT NULL DEFAULT '',
+      quotation_minor INTEGER NOT NULL DEFAULT 0 CHECK(quotation_minor>=0), deposit_minor INTEGER NOT NULL DEFAULT 0 CHECK(deposit_minor>=0),
+      progress INTEGER NOT NULL DEFAULT 0 CHECK(progress BETWEEN 0 AND 100), version INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+    );
+    CREATE TABLE software_milestones (
+      id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL REFERENCES software_projects(id) ON DELETE CASCADE,
+      title TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'Planned' CHECK(status IN ('Planned','In Progress','Done')),
+      due_on TEXT NOT NULL DEFAULT '', position INTEGER NOT NULL DEFAULT 0, completed_at TEXT, created_at TEXT NOT NULL
+    );
+    CREATE TABLE software_tasks (
+      id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL REFERENCES software_projects(id) ON DELETE CASCADE,
+      title TEXT NOT NULL, assigned_to TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'Todo' CHECK(status IN ('Todo','In Progress','Blocked','Done')),
+      priority TEXT NOT NULL DEFAULT 'Normal' CHECK(priority IN ('Low','Normal','High','Urgent')),
+      due_on TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+    );
+    CREATE TABLE software_invoices (
+      id INTEGER PRIMARY KEY, invoice_no TEXT NOT NULL UNIQUE, project_id INTEGER NOT NULL REFERENCES software_projects(id),
+      total_minor INTEGER NOT NULL CHECK(total_minor>0), description TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL
+    );
+    CREATE TABLE software_payments (
+      id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL REFERENCES software_projects(id), invoice_id INTEGER REFERENCES software_invoices(id),
+      amount_minor INTEGER NOT NULL CHECK(amount_minor>0), kind TEXT NOT NULL DEFAULT 'Partial' CHECK(kind IN ('Deposit','Partial','Final')),
+      method TEXT NOT NULL, reference TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL
+    );
+    CREATE TABLE software_approvals (
+      id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL REFERENCES software_projects(id), decision TEXT NOT NULL
+        CHECK(decision IN ('Approved','Changes Requested','Rejected')), note TEXT NOT NULL DEFAULT '',
+      recorded_by INTEGER REFERENCES users(id), created_at TEXT NOT NULL
+    );
+    CREATE TABLE website_outbox (
+      id INTEGER PRIMARY KEY, event_id TEXT NOT NULL UNIQUE, entity_type TEXT NOT NULL, entity_id TEXT NOT NULL,
+      entity_version INTEGER NOT NULL, event_type TEXT NOT NULL, payload TEXT NOT NULL,
+      state TEXT NOT NULL DEFAULT 'pending' CHECK(state IN ('pending','sent','retry','dead')),
+      attempts INTEGER NOT NULL DEFAULT 0, next_attempt_at TEXT NOT NULL DEFAULT '', last_error TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL, sent_at TEXT, UNIQUE(entity_type,entity_id,entity_version,event_type)
+    );
+    CREATE INDEX idx_software_project_status ON software_projects(status,updated_at);
+    CREATE INDEX idx_software_tasks_project ON software_tasks(project_id,status,due_on);
+    CREATE INDEX idx_software_payments_project ON software_payments(project_id,created_at);
+    CREATE INDEX idx_website_outbox_pending ON website_outbox(state,next_attempt_at,id);
   `]
 ]
 

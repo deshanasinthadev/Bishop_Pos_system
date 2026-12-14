@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import {
-  Activity, Archive, ArrowDownToLine, ArrowLeftRight, BarChart3, Boxes,
+  Activity, Archive, ArrowDownToLine, ArrowLeftRight, BarChart3, Boxes, Code2,
   Barcode, Check, ChevronDown, ChevronLeft, ChevronRight, CircleDollarSign, ClipboardCheck, ClipboardList,
   CreditCard, Database, FileClock, FileSpreadsheet, FileText, HardDrive, LayoutDashboard, LockKeyhole, LogOut,
   Menu, Monitor, Package, Plus, Search, Settings, ShieldCheck, ShoppingBag, BriefcaseBusiness,
@@ -11,6 +11,7 @@ import { AuthScreen } from './Auth'
 import { AccountSettings, VerifyPassword, type AccountMode } from './AccountSecurity'
 import { ActivityPage, Assistant, BackupPage, CashRegisterPage, InvoiceDialog, QuotesPage, RestockPage, SearchDialog, WarrantiesPage } from './Business'
 import { DiagnosticsPage, RepairBoard, RepairWorkspace } from './Service'
+import { SoftwareDivision } from './Software'
 import { devices, methods, repairStatuses } from './repair-options'
 import { Badge, Field, InlineError, Modal, Output, Save, Select, Table } from './ui'
 import { dateTime, formValues, manager, messageOf, money, readPhoto, today, useWork } from './ui-helpers'
@@ -27,7 +28,7 @@ const navigation: { heading: string; items: NavItem[] }[] = [
   { heading: 'Inventory', items: [{ id: 'computer', label: 'Computer Stock', icon: Monitor }, { id: 'mobile', label: 'Mobile Stock', icon: Smartphone }, { id: 'other', label: 'Other Stock', icon: Boxes }, { id: 'purchases', label: 'Purchases', icon: Truck, roles: ['owner','admin'] }, { id: 'suppliers', label: 'Suppliers', icon: BriefcaseBusiness, roles: ['owner','admin'] }, { id: 'restock', label: 'Restock Recommendations', icon: Zap, roles: ['owner','admin'] }] },
   { heading: 'Service Center', items: [{ id: 'repairs', label: 'Repair Jobs', icon: Wrench, roles: ['owner','admin','technician'] }, { id: 'diagnostics', label: 'Smart Diagnostics', icon: Activity, roles: ['owner','admin','technician'] }, { id: 'quality', label: 'Quality Control', icon: ClipboardCheck, roles: ['owner','admin','technician'] }, { id: 'warranties', label: 'Warranty Management', icon: ShieldCheck }] },
   { heading: 'Finance', items: [{ id: 'cash', label: 'Cash Register', icon: Database, roles: ['owner','admin','cashier'] }, { id: 'expenses', label: 'Expenses', icon: CircleDollarSign, roles: ['owner','admin'] }, { id: 'credits', label: 'Credit Payments', icon: CreditCard, roles: ['owner','admin'] }, { id: 'reports', label: 'Financial Reports', icon: BarChart3, roles: ['owner','admin'] }] },
-  { heading: 'Management', items: [{ id: 'staff', label: 'Staff Management', icon: Users, roles: ['owner'] }, { id: 'activity', label: 'Activity Logs', icon: FileClock, roles: ['owner'] }, { id: 'backup', label: 'Backup & Restore', icon: HardDrive, roles: ['owner'] }, { id: 'settings', label: 'Settings', icon: Settings, roles: ['owner'] }] }
+  { heading: 'Management', items: [{ id: 'software', label: 'Software Division', icon: Code2, roles: ['owner','admin'] }, { id: 'staff', label: 'Staff Management', icon: Users, roles: ['owner'] }, { id: 'activity', label: 'Activity Logs', icon: FileClock, roles: ['owner'] }, { id: 'backup', label: 'Backup & Restore', icon: HardDrive, roles: ['owner'] }, { id: 'settings', label: 'Settings', icon: Settings, roles: ['owner'] }] }
 ]
 
 const asString = (value: unknown) => typeof value === 'string' ? value : ''
@@ -403,6 +404,7 @@ function App() {
           {page === 'settings' && Object.keys(settings).length > 0 && <SettingsPage key={JSON.stringify(settings)} settings={settings}
             onDirty={() => setSettingsDirty(true)} onSave={async values => { if (await action(() => window.bishop.saveSettings({ values }), 'Settings saved')) setSettingsDirty(false) }} />}
           {page === 'backup' && <BackupPage key={passwordVerification} onRestored={endSession} />}
+          {page === 'software' && <SoftwareDivision key={user.id} />}
         </div>
       </main>
       {globalOpen && <SearchDialog onClose={() => setGlobalOpen(false)} onChoose={chooseSearch} />}
