@@ -571,6 +571,7 @@ test('SQLite sale, stock, profit, role boundaries, repairs and backup', async (t
     storedCost.free()
     poisoned.run("UPDATE products SET buying_price=NULL, selling_price=NULL WHERE sku='BLANK-001'")
     poisoned.run('PRAGMA user_version = 99')
+    poisoned.run("UPDATE users SET username='OWNER' WHERE username='owner'")
     fs.writeFileSync(path.join(dataDir, 'bishop-pos.sqlite'), Buffer.from(poisoned.export()))
     poisoned.close()
     delete require.cache[require.resolve('../electron/main.cjs')]

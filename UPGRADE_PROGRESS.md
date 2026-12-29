@@ -123,3 +123,7 @@ Found from a real shop-PC console log (the machine was running an older local bu
 ### Addendum — newer-version databases open instead of refusing to start
 
 A shop PC whose database had been written by a locally customized build (schema version beyond this build's v9) showed "This database was created by a newer version of BISHOP POS" and would not start at all. `migrate()` now handles that case by backing the database up (`before-newer-version-open`), running the NULL repair, logging a warning, and continuing without migrations — columns/tables added by the newer build are ignored. The stricter guard on backup *restore* is unchanged. Covered by the integration subtest, which now also reopens the poisoned database at `user_version = 99`.
+
+### Addendum — case-insensitive username login for legacy databases
+
+A shop whose database came from a locally customized build could not sign in ("Incorrect username, email or password") even with the right username: login normalizes input to lowercase, but the legacy row stored the username in its original case (e.g. `DESHANASINTHA`) and the `username` column has no NOCASE collation. The login lookup now compares `username COLLATE NOCASE` (the email column already is NOCASE). The integration subtest covers this by reopening the poisoned database with the stored username uppercased while signing in lowercase.

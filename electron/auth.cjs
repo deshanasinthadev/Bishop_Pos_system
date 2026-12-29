@@ -248,7 +248,10 @@ function createAuth({ app, safeStorage, getDb, getUser, setUser, audit, now, onL
     register('auth:login', [], ({ username, password, remember }) => {
       if (getUser()) throw new Error('Sign out before signing in again')
       const identifier = typeof username === 'string' && username.length <= 254 ? username.trim().toLowerCase() : ''
-      const user = one(`${userSelect} WHERE (u.username=? OR u.email=?) AND u.active=1`, identifier, identifier)
+      // COLLATE NOCASE: databases written by older/locally customized builds may
+      // store usernames in their original case (e.g. DESHANASINTHA), while login
+      // input is normalized to lowercase here.
+      const user = one(`${userSelect} WHERE (u.username=? COLLATE NOCASE OR u.email=?) AND u.active=1`, identifier, identifier)
       const resuming = Boolean(lockedId)
       checkPassword(lockedId && user?.id !== lockedId ? undefined : user, password, 'Incorrect username, email or password')
       if (!resuming) {
