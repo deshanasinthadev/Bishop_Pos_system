@@ -18,6 +18,11 @@ test('catalog matcher picks the most specific researched entry', () => {
   assert.equal(byName('Matte Tempered Glass iPhone 13'), 'tempered-glass-premium')
   assert.equal(byName('Tempered Glass Samsung A14'), 'tempered-glass-generic')
   assert.equal(byName('Some Gantry 10000mAh Power Bank'), 'powerbank-10000-generic')
+  assert.equal(byName('Logitech M170 Wireless Mouse'), 'logitech-m170')
+  assert.equal(byName('Meetion R545 Wireless Mouse'), 'wireless-mouse-generic')
+  assert.equal(byName('SanDisk Cruzer Glide 64GB USB 3.0 Pendrive'), 'pendrive-64gb')
+  assert.equal(byName('T900 Pro Max Smart Watch'), 'smartwatch-clone')
+  assert.equal(byName('Dual USB Car Charger 2.4A'), 'car-charger-generic')
   assert.equal(byName('Mystery Thingamajig 3000'), undefined)
 })
 

@@ -462,6 +462,229 @@
       "imageUrl": "",
       "sources": [],
       "priority": 5
+    },
+    {
+      "id": "logitech-m170",
+      "label": "Logitech M170 wireless mouse",
+      "match": {
+        "all": [],
+        "any": [
+          "m170"
+        ]
+      },
+      "priority": 15,
+      "sellingPrice": 4490,
+      "buyingPrice": 3200,
+      "imageUrl": "",
+      "sources": [
+        "https://myitem.lk/product-category/gaming-accessories-sri-lanka/gaming-mouse-price-sri-lanka/"
+      ]
+    },
+    {
+      "id": "gaming-mouse-generic",
+      "label": "Budget gaming mouse (RGB/wired USB)",
+      "match": {
+        "all": [
+          "mouse"
+        ],
+        "any": [
+          "gaming",
+          "rgb"
+        ]
+      },
+      "priority": 10,
+      "sellingPrice": 2490,
+      "buyingPrice": 1600,
+      "imageUrl": "",
+      "sources": [
+        "https://mskcomputers.lk/categories/mouse"
+      ]
+    },
+    {
+      "id": "wireless-mouse-generic",
+      "label": "Generic 2.4GHz wireless mouse",
+      "match": {
+        "all": [
+          "mouse"
+        ],
+        "any": [
+          "wireless",
+          "2.4g",
+          "bluetooth"
+        ]
+      },
+      "priority": 6,
+      "sellingPrice": 1750,
+      "buyingPrice": 1050,
+      "imageUrl": "",
+      "sources": [
+        "https://mskcomputers.lk/categories/mouse"
+      ]
+    },
+    {
+      "id": "wired-mouse-generic",
+      "label": "Generic wired USB mouse",
+      "match": {
+        "all": [
+          "mouse"
+        ],
+        "any": [
+          "wired",
+          "usb"
+        ]
+      },
+      "priority": 5,
+      "sellingPrice": 1290,
+      "buyingPrice": 750,
+      "imageUrl": "",
+      "sources": [
+        "https://mskcomputers.lk/categories/mouse"
+      ]
+    },
+    {
+      "id": "pendrive-64gb",
+      "label": "64GB USB pendrive / flash drive (SanDisk/Kingston class)",
+      "match": {
+        "all": [
+          "64gb"
+        ],
+        "any": [
+          "pendrive",
+          "pen drive",
+          "flash drive"
+        ]
+      },
+      "priority": 12,
+      "sellingPrice": 3290,
+      "buyingPrice": 2300,
+      "imageUrl": "",
+      "sources": [
+        "https://www.daraz.lk/usb-flash-drives/sandisk/",
+        "https://www.daraz.lk/tag/32gb-pen-drive-price/"
+      ]
+    },
+    {
+      "id": "pendrive-32gb",
+      "label": "32GB USB pendrive / flash drive",
+      "match": {
+        "all": [
+          "32gb"
+        ],
+        "any": [
+          "pendrive",
+          "pen drive",
+          "flash drive"
+        ]
+      },
+      "priority": 12,
+      "sellingPrice": 2490,
+      "buyingPrice": 1700,
+      "imageUrl": "",
+      "sources": [
+        "https://www.daraz.lk/tag/32gb-pendrive-sandisk/"
+      ]
+    },
+    {
+      "id": "pendrive-generic",
+      "label": "USB pendrive / flash drive (capacity not in name)",
+      "match": {
+        "all": [],
+        "any": [
+          "pendrive",
+          "pen drive",
+          "flash drive"
+        ]
+      },
+      "priority": 4,
+      "sellingPrice": 2290,
+      "buyingPrice": 1500,
+      "imageUrl": "",
+      "sources": [
+        "https://www.daraz.lk/tag/32gb-pen-drive-price/"
+      ]
+    },
+    {
+      "id": "memory-card-64gb",
+      "label": "64GB microSD memory card",
+      "match": {
+        "all": [
+          "64gb"
+        ],
+        "any": [
+          "microsd",
+          "micro sd",
+          "memory card"
+        ]
+      },
+      "priority": 12,
+      "sellingPrice": 2990,
+      "buyingPrice": 2000,
+      "imageUrl": "",
+      "sources": [],
+      "notes": "Shop-category estimate — verify against supplier invoice."
+    },
+    {
+      "id": "smartwatch-clone",
+      "label": "Budget smartwatch clone (T900/KW09/X10 Ultra class)",
+      "match": {
+        "all": [],
+        "any": [
+          "t900",
+          "kw09",
+          "ws x10",
+          "s30 pro",
+          "smartwatch",
+          "smart watch"
+        ]
+      },
+      "priority": 8,
+      "sellingPrice": 2990,
+      "buyingPrice": 1900,
+      "imageUrl": "",
+      "sources": [
+        "https://www.daraz.lk/smart-watches//?q=",
+        "https://www.daraz.lk/tag/long-battery-life-smart-watch/"
+      ]
+    },
+    {
+      "id": "car-charger-generic",
+      "label": "Dual USB car charger (2.4A class)",
+      "match": {
+        "all": [
+          "car charger"
+        ],
+        "any": []
+      },
+      "priority": 6,
+      "sellingPrice": 1490,
+      "buyingPrice": 850,
+      "imageUrl": "",
+      "sources": [
+        "https://www.daraz.lk/products/kivee-ut202-car-charger-with-dual-usb-24-a-i122616305.html"
+      ],
+      "notes": "Listing prices were not visible in search results; price is a typical LK retail estimate for a dual-USB 2.4A car charger — verify before relying on it."
+    },
+    {
+      "id": "laptop-adapter-generic",
+      "label": "Generic laptop/12V power adapter (price varies by wattage)",
+      "match": {
+        "all": [
+          "adapter"
+        ],
+        "any": [
+          "laptop",
+          "12v",
+          "19v"
+        ]
+      },
+      "priority": 6,
+      "sellingPrice": 3490,
+      "buyingPrice": 2300,
+      "imageUrl": "",
+      "sources": [
+        "https://richcom.lk/product-category/power-adapters-price-srilanka/"
+      ],
+      "notes": "Varies strongly by wattage/connector (e.g. 12V 3A Rs.3,500, 5V 2A Rs.2,500 at Richcom) — treat as a starting point."
     }
   ]
 }
