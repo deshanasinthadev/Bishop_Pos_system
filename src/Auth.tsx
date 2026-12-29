@@ -115,7 +115,7 @@ function PinPad({ challenge, onUnlock }: { challenge: SignInChallenge; onUnlock:
 type Mode = 'password' | 'pin' | 'recover' | 'reset'
 
 export function AuthScreen({ config, challenge, onSignedIn, onSignOut }: {
-  config: Pick<AuthStatus, 'needsSetup' | 'rememberAvailable' | 'emailAvailable' | 'version'>
+  config: Pick<AuthStatus, 'needsSetup' | 'rememberAvailable' | 'emailAvailable' | 'version' | 'pinLoginAvailable'>
   challenge: SignInChallenge | null
   onSignedIn: (user: User, resetPin: boolean, passwordLogin: boolean) => void
   onSignOut?: () => Promise<void>
@@ -125,6 +125,7 @@ export function AuthScreen({ config, challenge, onSignedIn, onSignOut }: {
   const [email, setEmail] = useState('')
   const [notice, setNotice] = useState('')
   const [hidePin, setHidePin] = useState(false)
+  const [pinEntry, setPinEntry] = useState(false)
   const { error, busy, perform, clearError } = useWork()
   const setup = config.needsSetup
   const locked = challenge?.workspaceLocked
@@ -163,7 +164,21 @@ export function AuthScreen({ config, challenge, onSignedIn, onSignOut }: {
           <button className="text-button" onClick={() => { setForgotPin(true); go('password') }}>Forgot PIN?</button>
         </div>
       </>}
-      {current === 'password' && <form key="sign-in" className="stack-form" onSubmit={event => {
+      {pinEntry && current === 'password' && <form key="pin-login" className="stack-form" onSubmit={event => {
+        event.preventDefault()
+        const { pin } = formValues(event)
+        void perform(async () => {
+          const user = await window.bishop.request<User>('auth:pinLogin', { pin: str(pin) })
+          setPinEntry(false)
+          onSignedIn(user, false, false)
+        })
+      }}>
+        <Field label="Security PIN" name="pin" type="password" inputMode="numeric" autoComplete="off" autoFocus required maxLength={6} />
+        <InlineError message={error} />
+        <button className="button primary wide auth-submit" disabled={busy}>{busy ? 'Please wait…' : 'Sign in with PIN'} <ArrowRight size={17} /></button>
+        <button type="button" className="text-button auth-back" disabled={busy} onClick={() => { setPinEntry(false); clearError() }}>Back to password sign-in</button>
+      </form>}
+      {current === 'password' && !pinEntry && <form key="sign-in" className="stack-form" onSubmit={event => {
         event.preventDefault()
         const { name, username, password, remember, email: recoveryEmail } = formValues(event)
         void perform(async () => {
@@ -180,6 +195,7 @@ export function AuthScreen({ config, challenge, onSignedIn, onSignOut }: {
         {setup ? <small className="form-hint">Use at least 10 characters. Verify your recovery email in Account Settings.</small> : <div className="auth-options">
           {!locked && <label className="checkbox-field"><input type="checkbox" name="remember" disabled={!config.rememberAvailable} defaultChecked={quickPin} /> Remember me</label>}
           <button type="button" className="text-button" disabled={busy} onClick={() => go('recover')}>Forgot Password?</button>
+          {!locked && config.pinLoginAvailable && <button type="button" className="text-button" disabled={busy} onClick={() => setPinEntry(true)}>Use PIN instead</button>}
         </div>}
         <InlineError message={error} />
         <button className="button primary wide auth-submit" disabled={busy}>{busy ? 'Please wait…' : setup ? 'Create owner account' : locked ? 'Unlock with password' : 'Sign in'} <ArrowRight size={17} /></button>

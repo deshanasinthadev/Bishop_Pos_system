@@ -37,8 +37,8 @@ const input = (form: HTMLFormElement, name: string) => new FormData(form).get(na
 
 function App() {
   const [user, setUser] = useState<User | null>(null)
-  const [authConfig, setAuthConfig] = useState<Pick<AuthStatus, 'needsSetup' | 'version' | 'rememberAvailable' | 'emailAvailable'>>({
-    needsSetup: false, version: '', rememberAvailable: false, emailAvailable: false
+  const [authConfig, setAuthConfig] = useState<Pick<AuthStatus, 'needsSetup' | 'version' | 'rememberAvailable' | 'emailAvailable' | 'pinLoginAvailable'>>({
+    needsSetup: false, version: '', rememberAvailable: false, emailAvailable: false, pinLoginAvailable: false
   })
   const [challenge, setChallenge] = useState<SignInChallenge | null>(null)
   const [booting, setBooting] = useState(true)

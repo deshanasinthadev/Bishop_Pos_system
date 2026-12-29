@@ -243,7 +243,8 @@ function createAuth({ app, safeStorage, getDb, getUser, setUser, audit, now, onL
   function registerAuth(register) {
     register('auth:status', [], () => ({
       needsSetup: !one('SELECT id FROM users LIMIT 1'), user: getUser(), challenge: getUser() ? null : challenge(),
-      version: app.getVersion?.() || '1.0.0', rememberAvailable: secureStorage(), emailAvailable: Boolean(mail && secureStorage())
+      version: app.getVersion?.() || '1.0.0', rememberAvailable: secureStorage(), emailAvailable: Boolean(mail && secureStorage()),
+      pinLoginAvailable: Boolean(secureStorage() && one('SELECT id FROM users WHERE active=1 AND pin_hash IS NOT NULL'))
     }))
     register('auth:login', [], ({ username, password, remember }) => {
       if (getUser()) throw new Error('Sign out before signing in again')
@@ -282,6 +283,28 @@ function createAuth({ app, safeStorage, getDb, getUser, setUser, audit, now, onL
         audit('Unlocked with PIN', user.username, user.id)
       })
       return { user: activate(user, false) }
+    })
+    register('auth:pinLogin', [], ({ pin }) => {
+      if (getUser() || lockedId) throw new Error('Use your account password to sign in')
+      if (!secureStorage()) throw new Error('PIN sign-in is not available on this device')
+      if (typeof pin !== 'string' || !/^(?:\d{4}|\d{6})$/.test(pin)) throw new Error('Enter your 4- or 6-digit security PIN')
+      const scope = 'pin-login'
+      const protection = one('SELECT * FROM auth_limits WHERE scope=?', scope)
+      const timestamp = Date.now()
+      if (protection?.until_at > timestamp) throw new Error('Too many PIN attempts. Try again in a few minutes')
+      const keyedPin = keyed('pin', pin)
+      const candidates = getDb().prepare(`${userSelect} WHERE u.active=1 AND u.pin_hash IS NOT NULL`).all()
+      const user = candidates.find(candidate => candidate.pin_length === pin.length && verifySecret(keyedPin, candidate.pin_hash))
+      if (!user) {
+        const failures = (protection?.until_at ? 0 : protection?.attempts || 0) + 1
+        run('INSERT OR REPLACE INTO auth_limits VALUES (?,?,?)', scope, failures, failures >= 5 ? timestamp + 5 * minute : 0)
+        throw new Error('Incorrect PIN')
+      }
+      tx(() => {
+        run('DELETE FROM auth_limits WHERE scope=?', scope)
+        audit('Signed in with PIN', user.username, user.id)
+      })
+      return activate(user, false)
     })
     register('auth:logout', [], () => { signOut(); return true })
     register('auth:activity', [], () => {
@@ -431,6 +454,7 @@ function createAuth({ app, safeStorage, getDb, getUser, setUser, audit, now, onL
 
   return {
     registerAuth, restoreDevice, lock, lockIfIdle, signOut, activate, revokeAccount, requirePassword,
+    hashPin: pin => hashSecret(keyed('pin', pin)),
     requireSensitivePassword: channel => { if (sensitive.has(channel)) requirePassword() }
   }
 }

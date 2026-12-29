@@ -94,6 +94,7 @@ export interface AuthStatus {
   version: string
   rememberAvailable: boolean
   emailAvailable: boolean
+  pinLoginAvailable: boolean
 }
 
 export interface AccountSecurity {

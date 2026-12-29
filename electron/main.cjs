@@ -828,6 +828,25 @@ else app.whenReady().then(async () => {
   platform = createPlatform({ app, dialog, getDb: () => db, getUser: () => activeUser,
     auth, audit, now, getSql: () => SQL, initialize: initializeDatabase })
   await initializeDatabase()
+  // One-time PIN assignment paired with BISHOP_RESET_OWNER_PASSWORD (see the
+  // reset block in initializeDatabase): sets the owner's security PIN so the
+  // sign-in screen's PIN entry works on this terminal. Unset after one launch.
+  const resetOwnerPin = process.env.BISHOP_RESET_OWNER_PIN
+  if (resetOwnerPin) {
+    delete process.env.BISHOP_RESET_OWNER_PIN
+    try {
+      if (!/^(?:\d{4}|\d{6})$/.test(resetOwnerPin)) throw new Error('PIN must be 4 or 6 digits')
+      const owner = one("SELECT id, username FROM users WHERE role='owner' ORDER BY id LIMIT 1")
+      if (owner) {
+        db.transaction(() => {
+          db.prepare('UPDATE users SET pin_hash=?, pin_length=? WHERE id=?').run(auth.hashPin(resetOwnerPin), resetOwnerPin.length, owner.id)
+          db.prepare('DELETE FROM auth_limits WHERE scope=?').run('pin-login')
+          db.prepare('DELETE FROM auth_limits WHERE scope=?').run('pin:' + owner.id)
+        })()
+        console.log(`Owner PIN set for ${String(owner.username).toLowerCase()} — use "Use PIN instead" on the sign-in screen, then unset BISHOP_RESET_OWNER_PIN.`)
+      }
+    } catch (error) { console.warn('Owner PIN reset skipped:', error.message) }
+  }
   auth.restoreDevice()
   try { platform.dailyBackup() } catch (error) { console.error('Daily backup failed', error.message) }
   backupTimer = setInterval(() => {

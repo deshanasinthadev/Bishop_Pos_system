@@ -2,7 +2,7 @@ const { contextBridge, ipcRenderer } = require('electron')
 
 const invoke = (channel, payload) => ipcRenderer.invoke(channel, payload)
 const features = new Set([
-  'auth:activity', 'auth:password', 'auth:lock', 'auth:pinUnlock', 'auth:pinSet', 'auth:pinRemove',
+  'auth:activity', 'auth:password', 'auth:lock', 'auth:pinUnlock', 'auth:pinLogin', 'auth:pinSet', 'auth:pinRemove',
   'auth:reauthenticate', 'auth:settings', 'auth:autoLock', 'auth:deviceTrust', 'auth:deviceRemove',
   'auth:logoutAll', 'auth:emailSend', 'auth:emailVerify', 'auth:resetSend', 'auth:resetPassword',
   'users:active', 'search:global',

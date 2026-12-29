@@ -591,16 +591,22 @@ test('SQLite sale, stock, profit, role boundaries, repairs and backup', async (t
   })
 
   await t.test('environment-driven owner password reset', async () => {
-    const reopenWithReset = async password => {
+    const reopenWithReset = async (password, pin) => {
       appEvents.get('before-quit')()
       process.env.BISHOP_RESET_OWNER_PASSWORD = password
+      if (pin) process.env.BISHOP_RESET_OWNER_PIN = pin
       delete require.cache[require.resolve('../electron/main.cjs')]
       require('../electron/main.cjs')
       await new Promise(resolve => setImmediate(resolve))
     }
-    await reopenWithReset('Bishop12345')
+    await reopenWithReset('Bishop12345', '0927')
     const resetUser = await invoke('auth:login', { username: 'owner', password: 'Bishop12345' })
     assert.equal(resetUser.role, 'owner')
+    await invoke('auth:logout')
+    assert.equal((await invoke('auth:status')).pinLoginAvailable, true)
+    await assert.rejects(() => invoke('auth:pinLogin', { pin: '0000' }), /Incorrect PIN/)
+    const pinUser = await invoke('auth:pinLogin', { pin: '0927' })
+    assert.equal(pinUser.role, 'owner')
     await invoke('auth:logout')
     await reopenWithReset('secure-password-01')
     await invoke('auth:login', { username: 'owner', password: 'secure-password-01' })
