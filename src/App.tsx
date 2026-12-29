@@ -1082,21 +1082,9 @@ function RecordDialog({ dialog, onClose, onSave, customers, products, suppliers,
         <FormField label="SKU" name="sku" required value={item?.sku} />
         <FormField label="Barcode" name="barcode" value={item?.barcode} />
         <Select label="Inventory section" name="category" defaultValue={String(item?.category || 'Computer')} options={['Computer','Mobile','Other']} />
-        <FormField label="Brand" name="brand" value={item?.brand} /><FormField label="Model" name="model" value={item?.model} />
         <FormField label="Buying price (Rs.)" name="buyingPrice" type="number" min="0" step=".01" required value={item?.buying_price} />
         <FormField label="Selling price (Rs.)" name="sellingPrice" type="number" min="0" step=".01" required value={item?.selling_price} />
-        <FormField label="Wholesale price (Rs.)" name="wholesalePrice" type="number" min="0" step=".01" value={item?.wholesale_price} />
         {!item?.id && <FormField label="Starting quantity" name="quantity" type="number" min="0" required value={0} />}
-        <FormField label="Minimum stock" name="minQuantity" type="number" min="0" required value={item?.min_quantity ?? 3} />
-        <FormField label="Warranty (months)" name="warrantyMonths" type="number" min="0" max="120" value={item?.warranty_months ?? 0} />
-        <FormField label="Warranty — extra days" name="warrantyDays" type="number" min="0" max="3650" value={item?.warranty_days ?? 0} />
-        <Select label="Default warranty type" name="warrantyType" defaultValue={String(item?.warranty_type || '')}
-          options={[{ value: '', label: 'Shop default' }, { value: 'Parts & Labour', label: 'Parts & Labour' }, { value: 'Parts Only', label: 'Parts Only' },
-            { value: 'Labour Only', label: 'Labour Only' }, { value: 'Manufacturer Warranty', label: 'Manufacturer Warranty' },
-            { value: 'Shop Warranty', label: 'Shop Warranty' }, { value: 'No Warranty', label: 'No Warranty' }]} />
-        <FormField label="Location" name="location" value={item?.location} />
-        <FormField label="Description" name="description" value={item?.description} />
-        <Field label="Product photo" name="image" type="file" accept="image/jpeg,image/png,image/webp" />
       </div>}
       {kind === 'customer' && contact('Customer')}{kind === 'supplier' && contact('Supplier')}
       {kind === 'staff' && <div className="form-grid">

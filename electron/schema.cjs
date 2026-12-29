@@ -364,11 +364,12 @@ function ensureSchema(db) {
   const columnsOf = table => {
     try { return new Set(db.raw.exec(`PRAGMA table_info(${table})`)[0]?.values.map(row => row[1]) ?? []) } catch { return new Set() }
   }
+  let addedCount = 0
   const ensureColumns = (table, definitions) => {
     const existing = columnsOf(table)
     const added = []
     for (const [column, definition] of definitions) {
-      if (!existing.has(column)) { run(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`); added.push(column) }
+      if (!existing.has(column)) { run(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`); added.push(column); addedCount++ }
     }
     return added
   }
@@ -394,7 +395,17 @@ function ensureSchema(db) {
     "CREATE TABLE IF NOT EXISTS repair_services (id INTEGER PRIMARY KEY, code TEXT NOT NULL, name TEXT NOT NULL, category TEXT NOT NULL DEFAULT 'General', standard_price_minor INTEGER NOT NULL DEFAULT 0 CHECK(standard_price_minor>=0), min_price_minor INTEGER NOT NULL DEFAULT 0 CHECK(min_price_minor>=0), max_price_minor INTEGER NOT NULL DEFAULT 0 CHECK(max_price_minor>=0), duration_minutes INTEGER NOT NULL DEFAULT 0 CHECK(duration_minutes>=0), notes TEXT NOT NULL DEFAULT '', active INTEGER NOT NULL DEFAULT 1 CHECK(active IN (0,1)), created_at TEXT NOT NULL, updated_at TEXT NOT NULL)",
     "CREATE TABLE IF NOT EXISTS price_import_batches (id INTEGER PRIMARY KEY, kind TEXT NOT NULL, source_name TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'Preview', summary_json TEXT NOT NULL DEFAULT '{}', created_by INTEGER REFERENCES users(id), created_at TEXT NOT NULL, applied_at TEXT)",
     "CREATE TABLE IF NOT EXISTS price_import_preview_rows (id INTEGER PRIMARY KEY, batch_id INTEGER NOT NULL REFERENCES price_import_batches(id), row_no INTEGER NOT NULL, entity_key TEXT NOT NULL DEFAULT '', label TEXT NOT NULL DEFAULT '', action TEXT NOT NULL, status TEXT NOT NULL, errors_json TEXT NOT NULL DEFAULT '[]', old_json TEXT NOT NULL DEFAULT '{}', new_json TEXT NOT NULL DEFAULT '{}', UNIQUE(batch_id,row_no))",
-    "CREATE TABLE IF NOT EXISTS price_change_history (id INTEGER PRIMARY KEY, entity_type TEXT NOT NULL, entity_id INTEGER NOT NULL, entity_label TEXT NOT NULL DEFAULT '', field TEXT NOT NULL, old_minor INTEGER, new_minor INTEGER, batch_id INTEGER REFERENCES price_import_batches(id), user_id INTEGER REFERENCES users(id), details TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL)"
+    "CREATE TABLE IF NOT EXISTS price_change_history (id INTEGER PRIMARY KEY, entity_type TEXT NOT NULL, entity_id INTEGER NOT NULL, entity_label TEXT NOT NULL DEFAULT '', field TEXT NOT NULL, old_minor INTEGER, new_minor INTEGER, batch_id INTEGER REFERENCES price_import_batches(id), user_id INTEGER REFERENCES users(id), details TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL)",
+    'CREATE TABLE IF NOT EXISTS repair_parts (id INTEGER PRIMARY KEY, repair_id INTEGER NOT NULL REFERENCES repairs(id), product_id INTEGER NOT NULL REFERENCES products(id), quantity INTEGER NOT NULL CHECK(quantity>0), cost_minor INTEGER NOT NULL DEFAULT 0, state TEXT NOT NULL CHECK(state IN (\'Reserved\',\'Consumed\',\'Released\',\'Returned\')), created_at TEXT NOT NULL)',
+    'CREATE TABLE IF NOT EXISTS repair_quality (id INTEGER PRIMARY KEY, repair_id INTEGER NOT NULL REFERENCES repairs(id), technician TEXT NOT NULL, results TEXT NOT NULL, notes TEXT NOT NULL, approved INTEGER NOT NULL, created_at TEXT NOT NULL)',
+    'CREATE TABLE IF NOT EXISTS diagnostic_rules (id INTEGER PRIMARY KEY, device TEXT NOT NULL, fault TEXT NOT NULL, content TEXT NOT NULL, UNIQUE(device,fault))',
+    'CREATE TABLE IF NOT EXISTS quotations (id INTEGER PRIMARY KEY, quote_no TEXT NOT NULL UNIQUE, customer_id INTEGER NOT NULL REFERENCES customers(id), repair_id INTEGER REFERENCES repairs(id), status TEXT NOT NULL, expires_on TEXT NOT NULL, sale_id INTEGER REFERENCES sales(id), converted_repair_id INTEGER REFERENCES repairs(id), created_at TEXT NOT NULL, updated_at TEXT NOT NULL)',
+    'CREATE TABLE IF NOT EXISTS quote_revisions (id INTEGER PRIMARY KEY, quote_id INTEGER NOT NULL REFERENCES quotations(id), revision INTEGER NOT NULL, lines TEXT NOT NULL, discount_minor INTEGER NOT NULL, total_minor INTEGER NOT NULL, notes TEXT NOT NULL, created_at TEXT NOT NULL, UNIQUE(quote_id,revision))',
+    'CREATE TABLE IF NOT EXISTS quote_events (id INTEGER PRIMARY KEY, quote_id INTEGER NOT NULL REFERENCES quotations(id), status TEXT NOT NULL, created_at TEXT NOT NULL)',
+    'CREATE TABLE IF NOT EXISTS warranties (id INTEGER PRIMARY KEY, kind TEXT NOT NULL, customer_id INTEGER REFERENCES customers(id), product_id INTEGER REFERENCES products(id), sale_id INTEGER REFERENCES sales(id), repair_id INTEGER REFERENCES repairs(id), starts_on TEXT NOT NULL, ends_on TEXT NOT NULL, description TEXT NOT NULL, created_at TEXT NOT NULL)',
+    'CREATE TABLE IF NOT EXISTS warranty_claims (id INTEGER PRIMARY KEY, warranty_id INTEGER NOT NULL REFERENCES warranties(id), repair_id INTEGER REFERENCES repairs(id), notes TEXT NOT NULL, replacement TEXT NOT NULL, created_at TEXT NOT NULL)',
+    'CREATE TABLE IF NOT EXISTS held_sales (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), label TEXT NOT NULL, payload TEXT NOT NULL, created_at TEXT NOT NULL)',
+    'CREATE TABLE IF NOT EXISTS sale_returns (id INTEGER PRIMARY KEY, sale_item_id INTEGER NOT NULL REFERENCES sale_items(id), quantity INTEGER NOT NULL CHECK(quantity>0), amount_minor INTEGER NOT NULL, refund_minor INTEGER NOT NULL, method TEXT NOT NULL, reason TEXT NOT NULL, created_at TEXT NOT NULL)'
   ]
   const addedColumns = {
     sales: [['checkout_key', 'TEXT']],
@@ -433,6 +444,7 @@ function ensureSchema(db) {
         'CREATE UNIQUE INDEX IF NOT EXISTS idx_repair_services_code ON repair_services(code COLLATE NOCASE)'
       ]) run(sql)
     })()
+    if (addedCount) console.log(`Schema ensure: added ${addedCount} missing column(s) for legacy database compatibility`)
   } catch { /* ensure is best-effort; missing pieces surface as normal errors */ }
 }
 

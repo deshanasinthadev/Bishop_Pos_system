@@ -588,6 +588,20 @@ test('SQLite sale, stock, profit, role boundaries, repairs and backup', async (t
       payments: [{ method: 'Cash', amount: 50 }]
     })
     assert.ok(repairedSale.id)
+    // Lenient product save: fields omitted from the simplified form keep
+    // their existing values on edit instead of being wiped.
+    await invoke('products:save', { name: 'Preserve Me', sku: 'KEEP-001', category: 'Other', brand: 'Acme', model: 'X1',
+      buyingPrice: 10, sellingPrice: 25, wholesalePrice: 20, quantity: 4, minQuantity: 2, warrantyMonths: 12, warrantyDays: 30 })
+    const keptId = (await invoke('products:list', { search: 'KEEP-001', category: '' })).find(product => product.sku === 'KEEP-001').id
+    await invoke('products:save', { id: keptId, name: 'Preserve Me', sku: 'KEEP-001', category: 'Other', buyingPrice: 10, sellingPrice: 30 })
+    const kept = (await invoke('products:list', { search: 'KEEP-001', category: '' })).find(product => product.sku === 'KEEP-001')
+    assert.equal(kept.brand, 'Acme')
+    assert.equal(kept.model, 'X1')
+    assert.equal(kept.wholesale_price, 20)
+    assert.equal(kept.warranty_months, 12)
+    assert.equal(kept.warranty_days, 30)
+    assert.equal(kept.min_quantity, 2)
+    assert.equal(kept.selling_price, 30)
   })
 
   await t.test('environment-driven owner password reset', async () => {

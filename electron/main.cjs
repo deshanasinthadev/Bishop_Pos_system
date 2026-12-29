@@ -463,10 +463,10 @@ function registerIpc() {
     if (warrantyType && !WARRANTY_TYPES.includes(warrantyType)) throw new Error('Select a valid warranty type')
     const data = [
       text(p.name, 'product name', 150), text(p.sku, 'SKU', 60), p.barcode ? text(p.barcode, 'barcode', 80) : null,
-      text(p.category, 'category', 80), text(p.brand || '', 'brand', 80), text(p.model || '', 'model', 80),
+      text(p.category, 'category', 80), text(p.brand ?? current?.brand ?? '', 'brand', 80), text(p.model ?? current?.model ?? '', 'model', 80),
       minor(p.buyingPrice, 'buying price')/100, minor(p.sellingPrice, 'selling price')/100,
-      minor(p.wholesalePrice || 0, 'wholesale price')/100, current ? current.quantity : Math.floor(number(p.quantity ?? 0, 'quantity')),
-      Math.floor(number(p.minQuantity ?? one("SELECT value FROM settings WHERE key='minStock'").value, 'minimum quantity')), Math.floor(number(p.warrantyMonths || 0, 'warranty')),
+      minor(p.wholesalePrice ?? current?.wholesale_price ?? 0, 'wholesale price')/100, current ? current.quantity : Math.floor(number(p.quantity ?? 0, 'quantity')),
+      Math.floor(number(p.minQuantity ?? current?.min_quantity ?? one("SELECT value FROM settings WHERE key='minStock'").value, 'minimum quantity')), Math.floor(number(p.warrantyMonths ?? current?.warranty_months ?? 0, 'warranty')),
       Math.floor(number(p.warrantyDays ?? current?.warranty_days ?? 0, 'warranty days')), warrantyType,
       text(p.description ?? current?.description ?? '', 'description', 1000), text(p.location ?? current?.location ?? '', 'location', 80), timestamp
     ]
