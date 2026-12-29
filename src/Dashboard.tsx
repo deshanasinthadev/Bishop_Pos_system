@@ -1,5 +1,5 @@
 import { lazy, Suspense } from 'react'
-import { ArrowUpRight, Boxes, CircleDollarSign, CreditCard, FileText, PackagePlus, ReceiptText, ShoppingCart, TrendingUp, Wallet, Wrench } from 'lucide-react'
+import { ArrowUpRight, Boxes, CircleDollarSign, CreditCard, FileText, PackagePlus, ReceiptText, ShieldCheck, ShoppingCart, TrendingUp, Wallet, Wrench } from 'lucide-react'
 import type { Role, Summary } from './types'
 import { Badge, Empty, Heading, Skeleton } from './ui'
 import { dateTime, manager, money } from './ui-helpers'
@@ -71,6 +71,20 @@ export default function Dashboard({ summary, role, from, to, setFrom, setTo, onA
           <div className="dashboard-list">{summary.owing.map(item => <button key={item.kind+item.id} onClick={() => item.kind === 'Sale' ? onInvoice(item.id) : onRepair(item.id)}>
             <span><strong>{item.customer || 'Walk-in'}</strong><small>{item.invoice_no}</small></span><strong>{money(item.balance)}</strong></button>)}</div>
           {!summary.owing.length && <Empty title="No outstanding payments" />}</section>}
+        <section className="panel stock-panel warranty-alert-panel"><header className="panel-heading"><div><h2><ShieldCheck size={16} /> Warranty alerts</h2>
+          <p>Coverage needing attention</p></div><button className="text-button" onClick={() => onAction('warranties')}>Open warranties <ArrowUpRight size={14} /></button></header>
+          <div className="detail-totals dashboard-warranty-totals">
+            <span>Active <strong>{summary.warranties?.active ?? 0}</strong></span><span>Expiring 30d <strong>{summary.warranties?.expiringSoon ?? 0}</strong></span>
+            <span>Expired <strong>{summary.warranties?.expired ?? 0}</strong></span><span>Under service <strong>{summary.warranties?.underService ?? 0}</strong></span>
+            <span>Claims <strong>{summary.warranties?.claims ?? 0}</strong></span></div>
+          <div className="dashboard-list">{(summary.expiringWarranties || []).map(item => <button key={String(item.id)} onClick={() => onAction('warranties')}>
+            <span><strong>{String(item.warranty_code || ('WAR-' + String(item.id)))}</strong><small>{[item.customer, item.description || item.product, item.serial_number].filter(Boolean).join(' · ')}</small></span>
+            <Badge status={String(item.ends_on || 'Expiring')} /></button>)}</div>
+          {!(summary.expiringWarranties || []).length && <Empty title="No warranties expiring in the next 30 days" />}
+          {!!summary.recentWarrantyClaims?.length && <><h3>Recent claims</h3><div className="dashboard-list">{summary.recentWarrantyClaims.map(item => <div key={String(item.id)}>
+            <span><strong>{String(item.warranty_code || '')} · {String(item.status || 'Open')}</strong><small>{String(item.notes || item.customer || '')}</small></span>
+            <Badge status={String(item.repair_status || item.job_no || 'Claim')} /></div>)}</div></>}
+        </section>
       </div>
     </>}
   </>

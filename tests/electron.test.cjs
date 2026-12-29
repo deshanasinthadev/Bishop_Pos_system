@@ -22,15 +22,33 @@ test('SQLite sale, stock, profit, role boundaries, repairs and backup', async (t
   }
   class BrowserWindow {
     constructor() {
-      this.webContents = { setWindowOpenHandler() {}, on() {} }
+      this.webContents = {
+        setWindowOpenHandler() {}, on() {}, send() {},
+        printToPDF: async () => Buffer.from('%PDF-fake-content-for-integration-tests'),
+        print: (_options, callback) => callback(true),
+        getPrintersAsync: async () => [{ name: 'Test Printer', displayName: 'Test Printer', description: '', isDefault: true, status: 0 }]
+      }
     }
     loadFile() {}
     loadURL() {}
+    destroy() {}
+    on() {}
+    close() {}
+    focus() {}
+    isDestroyed() { return false }
+    setBounds() {}
+    setFullscreen() {}
     static getAllWindows() { return [] }
   }
   const electron = {
     app,
     BrowserWindow,
+    safeStorage: {
+      isEncryptionAvailable: () => true,
+      encryptString: value => Buffer.from(Buffer.from(String(value), 'utf8').reverse()),
+      decryptString: value => Buffer.from(value).reverse().toString('utf8')
+    },
+    shell: { openExternal: async () => {} },
     ipcMain: { handle: (name, handler) => handlers.set(name, handler) },
     dialog: {
       showSaveDialog: async () => ({ canceled: false, filePath: backupPath }),
@@ -231,6 +249,58 @@ test('SQLite sale, stock, profit, role boundaries, repairs and backup', async (t
     assert.match(await invoke('assistant:ask', { question: 'Which products are selling fastest?' }), /charger/i)
   })
 
+  await t.test('smart warranty checkout, lookup, profile and audit', async () => {
+    const { warrantyExpiry } = require('../electron/operations.cjs')
+    await invoke('purchases:create', { supplierId: 1, items: [{ productId: 1, quantity: 10, unitCost: 60 }] })
+    await invoke('products:save', { id: 1, name: 'USB-C charger', sku: 'CHG-001', category: 'Mobile',
+      buyingPrice: 60, sellingPrice: 100, quantity: 0, minQuantity: 3, warrantyMonths: 12, warrantyDays: 0, warrantyType: 'Parts & Labour' })
+    await assert.rejects(() => invoke('customers:save', { name: 'Duplicate phone', phone: '+94 77 123 4567' }), /already exists/)
+    const sale = await invoke('sales:create', { customerId: 1, checkoutKey: 'smart-warranty-sale',
+      items: [{ productId: 1, quantity: 2, serialNumbers: ['SSD-001', 'SSD-002'], warrantyMonths: 3, warrantyDays: 7, warrantyType: 'Parts Only' }],
+      payments: [{ method: 'Cash', amount: 200 }] })
+    assert.equal(sale.warrantiesCreated, 2)
+    assert.match(sale.warrantyCodes[0], /^WAR-\d{6}$/)
+    const detail = await invoke('sales:detail', { id: sale.id })
+    assert.equal(detail.warranties.length, 2)
+    assert.deepEqual(detail.warranties.map(warranty => warranty.serial_number).sort(), ['SSD-001', 'SSD-002'])
+    assert.equal(detail.warranties[0].ends_on, warrantyExpiry(day, 3, 7))
+    assert.equal(detail.warranties[0].warranty_type, 'Parts Only')
+    assert.deepEqual(detail.items[0].serial_numbers, ['SSD-001', 'SSD-002'])
+    await assert.rejects(() => invoke('sales:create', { customerId: 1,
+      items: [{ productId: 1, quantity: 1, serialNumbers: ['SSD-001'] }], payments: [{ method: 'Cash', amount: 100 }] }), /already .*registered/)
+    await assert.rejects(() => invoke('sales:create', { customerId: 1,
+      items: [{ productId: 1, quantity: 2, serialNumbers: ['SSD-ONLY-ONE'] }], payments: [{ method: 'Cash', amount: 200 }] }), /Enter 2 serial/)
+    const bySerial = await invoke('warranties:list', { search: 'SSD-002' })
+    assert.equal(bySerial.length, 1)
+    assert.equal(bySerial[0].status, 'Active')
+    const byPhone = await invoke('warranties:list', { search: '0771234567' })
+    assert.ok(byPhone.length >= 2)
+    const byCode = await invoke('warranties:list', { search: sale.warrantyCodes[0] })
+    assert.equal(byCode.length, 1)
+    const heldId = await invoke('sales:hold', { label: 'Warranty held bill', payload: { customerId: 1, discount: 0, serviceCharge: 0,
+      cart: [{ id: 1, quantity: 1, discount: 0, serialNumbers: ['HELD-001'], warrantyMonths: 6 }] } })
+    const resumed = await invoke('sales:resume', { id: heldId })
+    assert.deepEqual(resumed.cart[0].serialNumbers, ['HELD-001'])
+    assert.equal(resumed.cart[0].warrantyMonths, 6)
+    await invoke('sales:discardHold', { id: heldId })
+    const warrantyId = bySerial[0].id
+    const updated = await invoke('warranties:update', { id: warrantyId, serialNumber: 'SSD-002-A',
+      startsOn: bySerial[0].starts_on, endsOn: bySerial[0].ends_on, warrantyType: 'Parts Only',
+      terms: 'Updated test terms', status: 'Active', reason: 'Serial label corrected' })
+    assert.equal(updated.serial_number, 'SSD-002-A')
+    assert.ok(updated.auditLogs.length >= 2)
+    const profile = await invoke('customers:profile', { id: 1 })
+    assert.ok(profile.summary.purchases >= 1)
+    assert.ok(profile.invoices.some(invoice => invoice.id === sale.id))
+    assert.ok(profile.items.some(item => item.serial_numbers?.includes('SSD-001')))
+    assert.ok(profile.warranties.some(warranty => warranty.serial_number === 'SSD-002-A'))
+    const warrantySummary = await invoke('warranties:summary')
+    assert.ok(warrantySummary.active >= 2)
+    const dashboard = await invoke('dashboard:summary', { from: day, to: day })
+    assert.ok(dashboard.warranties.active >= 2)
+    assert.ok(Array.isArray(dashboard.expiringWarranties))
+  })
+
   await t.test('admin permissions, Excel round-trip and validated restore', async () => {
     await invoke('users:create', { name: 'Shop Admin', username: 'admin', role: 'admin', password: 'admin-secure-password' })
     await invoke('auth:logout')
@@ -267,6 +337,202 @@ test('SQLite sale, stock, profit, role boundaries, repairs and backup', async (t
     assert.equal((await invoke('products:list', { search: 'SW-NEW' })).length, 0)
     assert.equal((await invoke('sales:list')).length, 1)
     assert.ok((await invoke('backup:list')).some(row => row.name.startsWith('before-restore-')))
+  })
+
+  await t.test('advanced repairs, external assignment, quotation gate and price imports', async () => {
+    assert.equal((await invoke('auth:status')).user.username, 'owner')
+    await invoke('customers:save', { name: 'Repair customer', phone: '0779998888', whatsappNumber: '0779998888' })
+    const customer = (await invoke('customers:list', { search: '0779998888' }))[0]
+    const tinyPng = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII='
+    const jobNo = await invoke('repairs:save', {
+      customerId: customer.id, deviceType: 'Laptop', brand: 'HP', model: 'Victory 15', serialNumber: 'HP-001',
+      reportedFault: 'No power', reportedIssues: 'Sparks near hinge', diagnosis: 'Initial: suspected motherboard short',
+      physicalDamage: true, liquidDamage: false, repairCategory: 'Motherboard Repair', priority: 'Urgent',
+      devicePassword: 'pin1234', technician: 'Nimal', estimatedCost: 15000, expectedDate: '2099-01-01', warrantyMonths: 3,
+      photos: [{ image: tinyPng, category: 'Received Condition', description: 'Hinge damage visible' }]
+    })
+    const created = (await invoke('repairs:list', { search: 'HP-001' }))[0]
+    assert.equal(created.job_no, jobNo)
+    assert.equal(created.priority, 'Urgent')
+    assert.equal(created.physical_damage, 1)
+    assert.equal(created.has_device_password, true)
+    assert.equal(created.device_password_enc, undefined)
+    assert.equal(created.photo_count, 1)
+    let detail = await invoke('repairs:detail', { id: created.id })
+    assert.equal(detail.photos[0].category, 'Received Condition')
+    assert.equal(detail.photos[0].description, 'Hinge damage visible')
+    assert.equal(await invoke('repairs:devicePassword', { id: created.id }), 'pin1234')
+    await invoke('repairs:photoAdd', { repairId: created.id, photos: [{ image: tinyPng, category: 'Damage', description: 'Cracked hinge' }] })
+    detail = await invoke('repairs:detail', { id: created.id })
+    const damagePhoto = detail.photos.find(photo => photo.category === 'Damage')
+    assert.ok(damagePhoto)
+    await invoke('repairs:photoUpdate', { id: damagePhoto.id, description: 'Cracked hinge close-up' })
+    detail = await invoke('repairs:detail', { id: created.id })
+    assert.equal(detail.photos.find(photo => photo.id === damagePhoto.id).description, 'Cracked hinge close-up')
+    await invoke('repairs:photoDelete', { id: damagePhoto.id })
+    detail = await invoke('repairs:detail', { id: created.id })
+    assert.equal(detail.photos.length, 1)
+
+    const assignment = await invoke('repairs:assignmentSave', {
+      repairId: created.id, technicianName: 'External Tech', centerName: 'City Repairs', phone: '0711111111',
+      whatsappNumber: '0711111111', description: 'Board level diagnosis and repair', expectedDate: '2099-01-05', agreedCost: 8000
+    })
+    assert.equal(assignment.status, 'Assigned')
+    assert.equal(assignment.agreed_cost, 8000)
+    assert.equal(assignment.include_customer_contact, 0)
+    let updated = await invoke('repairs:assignmentStatus', { id: assignment.id, status: 'Sent to Technician' })
+    assert.equal(updated.status, 'Sent to Technician')
+    assert.ok(updated.sent_at)
+    updated = await invoke('repairs:assignmentStatus', { id: assignment.id, status: 'Quotation Received',
+      diagnosis: 'Shorted charging IC', quotationNotes: 'Replace IC and board traces', requiredParts: 'Charging IC', finalCost: 9500 })
+    assert.equal(updated.diagnosis, 'Shorted charging IC')
+    assert.equal(updated.final_cost, 9500)
+    updated = await invoke('repairs:assignmentStatus', { id: assignment.id, status: 'Completed', completedWork: 'IC replaced, device charging' })
+    assert.equal(updated.status, 'Completed')
+    assert.ok(updated.completed_at)
+    detail = await invoke('repairs:detail', { id: created.id })
+    assert.equal(detail.reported_fault, 'No power')
+    assert.equal(detail.assignments.length, 1)
+    assert.ok(detail.assignments[0].events.length >= 4)
+    assert.ok(detail.events.some(event => String(event.description).includes('External technician')))
+
+    const baseEdit = { id: created.id, customerId: customer.id, deviceType: 'Laptop', brand: 'HP', model: 'Victory 15',
+      serialNumber: 'HP-001', reportedFault: 'No power', diagnosis: 'Initial: suspected motherboard short' }
+    await invoke('repairs:save', { ...baseEdit, estimatedCost: 15000, status: 'Awaiting Quotation Approval' })
+    await assert.rejects(() => invoke('repairs:save', { ...baseEdit, estimatedCost: 15000, status: 'Repairing' }), /customer approval/)
+    const quoteId = await invoke('quotes:save', { customerId: customer.id, repairId: created.id, expiresOn: '2099-01-01',
+      lines: [{ kind: 'Labour', description: 'Board repair', quantity: 1, unitPrice: 15000 }], discount: 0, estimatedDays: 4, warrantyMonths: 3 })
+    await invoke('quotes:status', { id: quoteId, status: 'Approved' })
+    const quote = await invoke('quotes:detail', { id: quoteId })
+    assert.equal(quote.revision.estimated_days, 4)
+    assert.equal(quote.revision.warranty_months, 3)
+    await invoke('repairs:save', { ...baseEdit, estimatedCost: 15000, status: 'Repairing' })
+    assert.equal((await invoke('repairs:detail', { id: created.id })).status, 'Repairing')
+
+    const serviceId = await invoke('prices:serviceSave', { code: 'LAB-BOARD', name: 'Board level repair', category: 'Hardware',
+      standardPrice: 15000, minPrice: 10000, maxPrice: 20000, durationMinutes: 120 })
+    assert.ok(serviceId)
+    await invoke('prices:serviceSave', { id: serviceId, code: 'LAB-BOARD', name: 'Board level repair', category: 'Hardware',
+      standardPrice: 16000, minPrice: 10000, maxPrice: 20000, durationMinutes: 120 })
+    assert.equal((await invoke('prices:services')).find(service => service.code === 'LAB-BOARD').standard_price_minor, 1600000)
+    assert.ok((await invoke('prices:history', {})).some(row => row.entity_type === 'Repair Service' && row.new_minor === 1600000))
+
+    const before = (await invoke('products:list', { search: '', category: '' })).find(product => product.id === 1)
+    const priceCsv = path.join(dataDir, 'prices.csv')
+    fs.writeFileSync(priceCsv, [
+      'Product ID,SKU,Product Name,Buying Price,Selling Price,Wholesale Price',
+      '1,CHG-001,USB-C charger,70,130,90',
+      '99999,,Missing product,10,10,',
+      '1,CHG-001,Duplicate row,70,140,90',
+      ',NOPE,,abc,10,'
+    ].join('\n'))
+    openPath = priceCsv
+    const preview = await invoke('prices:importPreview', { kind: 'products' })
+    assert.equal(preview.summary.ready, 1)
+    assert.ok(preview.summary.errors >= 3)
+    assert.equal(preview.rows[0].old.selling_minor, Math.round(before.selling_price * 100))
+    assert.equal(preview.rows[0].next.selling_minor, 13000)
+    assert.equal((await invoke('products:list', { search: '', category: '' })).find(product => product.id === 1).selling_price, before.selling_price)
+    const applied = await invoke('prices:importApply', { id: preview.batchId })
+    assert.equal(applied.updated, 1)
+    assert.equal((await invoke('products:list', { search: '', category: '' })).find(product => product.id === 1).selling_price, 130)
+    await assert.rejects(() => invoke('prices:importApply', { id: preview.batchId }), /already been applied/)
+    const batches = await invoke('prices:importBatches')
+    assert.ok(batches.some(batch => batch.id === preview.batchId && batch.status === 'Applied'))
+    assert.ok((await invoke('prices:history', {})).some(row => row.entity_type === 'Product' && row.field === 'selling_price' && row.new_minor === 13000))
+
+    const serviceCsv = path.join(dataDir, 'services.csv')
+    fs.writeFileSync(serviceCsv, [
+      'Service Code,Service Name,Category,Standard Price,Min Price,Max Price,Duration (Minutes),Notes',
+      'OS-INSTALL,OS Installation,Software,3500,2500,5000,60,'
+    ].join('\n'))
+    openPath = serviceCsv
+    const servicePreview = await invoke('prices:importPreview', { kind: 'services' })
+    assert.equal(servicePreview.summary.creates, 1)
+    const serviceApplied = await invoke('prices:importApply', { id: servicePreview.batchId })
+    assert.equal(serviceApplied.created, 1)
+    assert.ok((await invoke('prices:services')).some(service => service.code === 'OS-INSTALL'))
+
+    appEvents.get('before-quit')()
+    const persisted = new SQL.Database(new Uint8Array(fs.readFileSync(path.join(dataDir, 'bishop-pos.sqlite'))))
+    assert.equal(persisted.exec('PRAGMA integrity_check')[0].values[0][0], 'ok')
+    assert.ok(persisted.exec('SELECT COUNT(*) FROM repair_assignments')[0].values[0][0] >= 1)
+    assert.ok(persisted.exec('SELECT COUNT(*) FROM price_change_history')[0].values[0][0] >= 2)
+    persisted.close()
+    delete require.cache[require.resolve('../electron/main.cjs')]
+    require('../electron/main.cjs')
+    await new Promise(resolve => setImmediate(resolve))
+    await invoke('auth:login', { username: 'owner', password: 'secure-password-01' })
+  })
+
+  await t.test('hardware settings, customer display sync and printer test handling', async () => {
+    assert.equal((await invoke('auth:status')).user.username, 'owner')
+    let hardware = await invoke('hardware:get')
+    assert.equal(hardware.scannerEnabled, '')
+    hardware = await invoke('hardware:set', { values: { scannerEnabled: '1', autoPrintReceipt: '1', receiptSize: '58mm',
+      thermalPrinter: 'Test Printer 80', customerDisplayEnabled: '0', customerDisplayFullscreen: '1', customerDisplayId: '123', evilKey: 'x' } })
+    assert.equal(hardware.receiptSize, '58mm')
+    assert.equal(hardware.thermalPrinter, 'Test Printer 80')
+    assert.equal(hardware.evilKey, undefined)
+    await assert.rejects(() => invoke('hardware:set', { values: { receiptSize: 'A4' } }), /58mm or 80mm/)
+    assert.deepEqual(await invoke('displays:list'), [])
+    const printerList = await invoke('printers:list')
+    assert.equal(printerList.length, 1)
+    assert.equal(printerList[0].name, 'Test Printer')
+    await invoke('customerDisplay:update', { mode: 'checkout', branding: { name: 'Bishop Technologies' },
+      items: [{ name: 'USB-C charger', quantity: 2, unitPrice: 130, cost: 9999, buying_price: 1 }],
+      subtotal: 260, discount: 10, total: 250, paymentMethod: 'Cash', paidAmount: 300, change: 50, invoiceNo: 'INV-TEST', secret: 'no' })
+    const state = await invoke('customerDisplay:state')
+    assert.equal(state.mode, 'checkout')
+    assert.equal(state.items[0].name, 'USB-C charger')
+    assert.equal(state.items[0].cost, undefined)
+    assert.equal(state.secret, undefined)
+    assert.equal(state.total, 250)
+    assert.equal(state.change, 50)
+    const opened = await invoke('customerDisplay:open')
+    assert.equal(opened.open, true)
+    const status = await invoke('customerDisplay:status')
+    assert.equal(status.open, true)
+    assert.equal(status.mode, 'checkout')
+    const closed = await invoke('customerDisplay:close')
+    assert.equal(closed.open, false)
+    assert.equal(await invoke('documents:output', { kind: 'test-receipt', mode: 'thermal', silentPrint: true }), true)
+    await invoke('hardware:set', { values: { autoPrintReceipt: '0', thermalPrinter: '', receiptSize: '80mm' } })
+  })
+
+  await t.test('whatsapp sharing, assignment pdf, price export, BOM import and lock privacy', async () => {
+    assert.equal((await invoke('auth:status')).user.username, 'owner')
+    const job = (await invoke('repairs:list', { search: 'HP-001' }))[0]
+    assert.ok(job)
+    const share = await invoke('repairs:whatsappShare', { repairId: job.id, template: 'Job Received', photoIds: [] })
+    assert.ok(String(share.pdfPath).includes('Repair Job Cards'))
+    assert.equal(fs.readFileSync(share.pdfPath).subarray(0, 4).toString(), '%PDF')
+    let history = await invoke('repairs:shareHistory', { repairId: job.id })
+    assert.ok(history.some(row => row.template === 'Job Received' && row.kind === 'customer'))
+    const assignment = await invoke('repairs:assignmentSave', { repairId: job.id, technicianName: 'Share Tech',
+      phone: '0712223333', whatsappNumber: '0712223333', agreedCost: 5000 })
+    const sent = await invoke('repairs:assignmentShare', { assignmentId: assignment.id, photoIds: [] })
+    assert.ok(sent.pdfPath)
+    assert.equal(sent.includesCustomerContact, false)
+    const detailAfterShare = await invoke('repairs:detail', { id: job.id })
+    assert.equal(detailAfterShare.assignments.find(item => item.id === assignment.id).status, 'Sent to Technician')
+    history = await invoke('repairs:shareHistory', { repairId: job.id })
+    assert.ok(history.some(row => row.kind === 'technician' && row.assignment_id === assignment.id))
+    assert.equal(await invoke('documents:output', { kind: 'repair-assignment', id: assignment.id, mode: 'pdf' }), true)
+    assert.equal(await invoke('documents:output', { kind: 'invoice', id: 1, mode: 'pdf' }), true)
+    assert.equal(await invoke('prices:export', { kind: 'products' }), true)
+    assert.equal(await invoke('prices:export', { kind: 'services', template: true }), true)
+    const bomCsv = path.join(dataDir, 'bom-prices.csv')
+    fs.writeFileSync(bomCsv, '\ufeffProduct ID,SKU,Selling Price\n1,CHG-001,140\n')
+    openPath = bomCsv
+    const bomPreview = await invoke('prices:importPreview', { kind: 'products' })
+    assert.equal(bomPreview.summary.ready, 1)
+    assert.equal(bomPreview.summary.errors, 0)
+    await invoke('customerDisplay:update', { mode: 'checkout', items: [{ name: 'X', quantity: 1, unitPrice: 10 }], total: 10 })
+    assert.equal((await invoke('customerDisplay:state')).mode, 'checkout')
+    await invoke('auth:lock')
+    await invoke('auth:login', { username: 'owner', password: 'secure-password-01' })
+    assert.equal((await invoke('customerDisplay:state')).mode, 'welcome')
   })
 
   await t.test('diagnostic edits, staff permissions and timed screen lock', async () => {

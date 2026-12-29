@@ -8,9 +8,17 @@ const features = new Set([
   'users:active', 'search:global',
   'sales:detail', 'sales:return', 'sales:hold', 'sales:held', 'sales:resume', 'sales:discardHold',
   'repairs:detail', 'repairs:quality', 'repairs:part', 'repairs:payment',
+  'repairs:photoAdd', 'repairs:photoUpdate', 'repairs:photoDelete', 'repairs:devicePassword',
+  'repairs:assignmentSave', 'repairs:assignmentDetail', 'repairs:assignmentStatus',
+  'repairs:whatsappShare', 'repairs:assignmentShare', 'repairs:shareHistory',
+  'prices:services', 'prices:serviceSave', 'prices:export', 'prices:importPreview', 'prices:importApply',
+  'prices:importBatch', 'prices:importBatches', 'prices:history',
+  'hardware:get', 'hardware:set', 'displays:list', 'printers:list',
+  'customerDisplay:update', 'customerDisplay:state', 'customerDisplay:open', 'customerDisplay:close', 'customerDisplay:status',
   'diagnostics:options', 'diagnostics:run', 'diagnostics:save',
   'quotes:list', 'quotes:detail', 'quotes:save', 'quotes:status', 'quotes:convert',
-  'warranties:list', 'warranties:detail', 'warranties:create', 'warranties:claim',
+  'warranties:list', 'warranties:detail', 'warranties:create', 'warranties:update', 'warranties:claim', 'warranties:claimStatus', 'warranties:summary',
+  'customers:profile', 'sales:whatsapp',
   'cash:state', 'cash:open', 'cash:close', 'purchases:payment',
   'assistant:ask', 'restock:recommend', 'documents:output', 'customers:whatsapp',
   'spreadsheet:export', 'spreadsheet:import', 'backup:list', 'backup:restore'
@@ -25,6 +33,11 @@ contextBridge.exposeInMainWorld('bishop', Object.freeze({
     const listener = (_event, challenge) => callback(challenge)
     ipcRenderer.on('auth:locked', listener)
     return () => ipcRenderer.removeListener('auth:locked', listener)
+  },
+  onCustomerDisplay: (callback) => {
+    const listener = (_event, state) => callback(state)
+    ipcRenderer.on('customer-display:update', listener)
+    return () => ipcRenderer.removeListener('customer-display:update', listener)
   },
   onPasswordRequired: (callback) => {
     const listener = () => callback()

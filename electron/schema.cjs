@@ -211,6 +211,129 @@ const migrations = [
       code_hash TEXT NOT NULL, expires_at INTEGER NOT NULL, failures INTEGER NOT NULL DEFAULT 0,
       PRIMARY KEY(user_id, purpose)
     );
+  `],
+  [8, `
+    ALTER TABLE products ADD COLUMN warranty_days INTEGER NOT NULL DEFAULT 0 CHECK(warranty_days>=0);
+    ALTER TABLE products ADD COLUMN warranty_type TEXT NOT NULL DEFAULT '';
+    ALTER TABLE customers ADD COLUMN whatsapp_number TEXT NOT NULL DEFAULT '';
+    ALTER TABLE sale_items ADD COLUMN serial_numbers TEXT NOT NULL DEFAULT '[]';
+    ALTER TABLE sale_items ADD COLUMN warranty_months INTEGER NOT NULL DEFAULT 0 CHECK(warranty_months>=0);
+    ALTER TABLE sale_items ADD COLUMN warranty_days INTEGER NOT NULL DEFAULT 0 CHECK(warranty_days>=0);
+    ALTER TABLE sale_items ADD COLUMN warranty_type TEXT NOT NULL DEFAULT '';
+    ALTER TABLE warranties ADD COLUMN warranty_code TEXT;
+    ALTER TABLE warranties ADD COLUMN sale_item_id INTEGER REFERENCES sale_items(id);
+    ALTER TABLE warranties ADD COLUMN serial_number TEXT NOT NULL DEFAULT '';
+    ALTER TABLE warranties ADD COLUMN quantity INTEGER NOT NULL DEFAULT 1 CHECK(quantity>0);
+    ALTER TABLE warranties ADD COLUMN brand TEXT NOT NULL DEFAULT '';
+    ALTER TABLE warranties ADD COLUMN model TEXT NOT NULL DEFAULT '';
+    ALTER TABLE warranties ADD COLUMN duration_months INTEGER NOT NULL DEFAULT 0 CHECK(duration_months>=0);
+    ALTER TABLE warranties ADD COLUMN duration_days INTEGER NOT NULL DEFAULT 0 CHECK(duration_days>=0);
+    ALTER TABLE warranties ADD COLUMN warranty_type TEXT NOT NULL DEFAULT '';
+    ALTER TABLE warranties ADD COLUMN warranty_status TEXT NOT NULL DEFAULT 'Active';
+    ALTER TABLE warranties ADD COLUMN terms TEXT NOT NULL DEFAULT '';
+    ALTER TABLE warranties ADD COLUMN updated_at TEXT;
+    ALTER TABLE warranty_claims ADD COLUMN status TEXT NOT NULL DEFAULT 'Open';
+    ALTER TABLE warranty_claims ADD COLUMN updated_at TEXT;
+    CREATE TABLE warranty_audit_logs (
+      id INTEGER PRIMARY KEY, warranty_id INTEGER NOT NULL REFERENCES warranties(id), user_id INTEGER REFERENCES users(id),
+      action TEXT NOT NULL, details TEXT NOT NULL, created_at TEXT NOT NULL
+    );
+    UPDATE warranties SET
+      warranty_code='WAR-'||printf('%06d',id),
+      brand=COALESCE((SELECT brand FROM products WHERE id=warranties.product_id),''),
+      model=COALESCE((SELECT model FROM products WHERE id=warranties.product_id),''),
+      duration_months=COALESCE((SELECT warranty_months FROM products WHERE id=warranties.product_id),
+        (SELECT warranty_months FROM repairs WHERE id=warranties.repair_id),0),
+      duration_days=COALESCE((SELECT warranty_days FROM products WHERE id=warranties.product_id),0),
+      warranty_type=CASE WHEN kind='Repair' THEN 'Repair Workmanship'
+        ELSE COALESCE(NULLIF((SELECT warranty_type FROM products WHERE id=warranties.product_id),''),'Shop Warranty') END,
+      warranty_status=CASE WHEN ends_on<date('now','+5 hours','+30 minutes') THEN 'Expired' ELSE 'Active' END,
+      terms='Covers manufacturing defects under normal use. Physical damage, liquid damage, misuse, unauthorized opening or repair, and consumable wear are excluded. Please retain this invoice for every warranty claim.',
+      updated_at=created_at;
+    UPDATE warranty_claims SET updated_at=created_at;
+    CREATE UNIQUE INDEX idx_warranties_code ON warranties(warranty_code);
+    CREATE INDEX idx_warranties_customer ON warranties(customer_id,id);
+    CREATE INDEX idx_warranties_product ON warranties(product_id,id);
+    CREATE INDEX idx_warranties_sale ON warranties(sale_id,id);
+    CREATE INDEX idx_warranties_sale_item ON warranties(sale_item_id);
+    CREATE INDEX idx_warranties_serial ON warranties(serial_number COLLATE NOCASE);
+    CREATE INDEX idx_warranties_expiry ON warranties(ends_on,warranty_status);
+    CREATE INDEX idx_warranty_claims_warranty ON warranty_claims(warranty_id,id);
+    CREATE INDEX idx_warranty_audit_warranty ON warranty_audit_logs(warranty_id,id);
+    CREATE INDEX idx_customers_phone_digits ON customers(phone);
+    CREATE INDEX idx_customers_whatsapp ON customers(whatsapp_number);
+  `],
+  [9, `
+    ALTER TABLE repairs ADD COLUMN reported_issues TEXT NOT NULL DEFAULT '';
+    ALTER TABLE repairs ADD COLUMN physical_damage INTEGER NOT NULL DEFAULT 0 CHECK(physical_damage IN (0,1));
+    ALTER TABLE repairs ADD COLUMN liquid_damage INTEGER NOT NULL DEFAULT 0 CHECK(liquid_damage IN (0,1));
+    ALTER TABLE repairs ADD COLUMN repair_category TEXT NOT NULL DEFAULT '';
+    ALTER TABLE repairs ADD COLUMN priority TEXT NOT NULL DEFAULT 'Normal' CHECK(priority IN ('Low','Normal','High','Urgent'));
+    ALTER TABLE repairs ADD COLUMN device_password_enc TEXT NOT NULL DEFAULT '';
+    ALTER TABLE repair_photos ADD COLUMN category TEXT NOT NULL DEFAULT 'Received Condition';
+    ALTER TABLE repair_photos ADD COLUMN description TEXT NOT NULL DEFAULT '';
+    ALTER TABLE repair_photos ADD COLUMN updated_at TEXT;
+    UPDATE repair_photos SET updated_at=created_at;
+    ALTER TABLE quote_revisions ADD COLUMN estimated_days INTEGER NOT NULL DEFAULT 0 CHECK(estimated_days>=0);
+    ALTER TABLE quote_revisions ADD COLUMN warranty_months INTEGER NOT NULL DEFAULT 0 CHECK(warranty_months>=0);
+    CREATE TABLE repair_assignments (
+      id INTEGER PRIMARY KEY, repair_id INTEGER NOT NULL REFERENCES repairs(id),
+      technician_name TEXT NOT NULL, center_name TEXT NOT NULL DEFAULT '', phone TEXT NOT NULL DEFAULT '',
+      whatsapp_number TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'Assigned',
+      description TEXT NOT NULL DEFAULT '', expected_date TEXT NOT NULL DEFAULT '', agreed_cost_minor INTEGER NOT NULL DEFAULT 0,
+      include_customer_contact INTEGER NOT NULL DEFAULT 0 CHECK(include_customer_contact IN (0,1)),
+      diagnosis TEXT NOT NULL DEFAULT '', quotation_notes TEXT NOT NULL DEFAULT '', required_parts TEXT NOT NULL DEFAULT '',
+      repair_notes TEXT NOT NULL DEFAULT '', completed_work TEXT NOT NULL DEFAULT '', final_cost_minor INTEGER,
+      assigned_by INTEGER REFERENCES users(id), sent_at TEXT, accepted_at TEXT, completed_at TEXT,
+      created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+    );
+    CREATE TABLE repair_assignment_events (
+      id INTEGER PRIMARY KEY, assignment_id INTEGER NOT NULL REFERENCES repair_assignments(id),
+      status TEXT NOT NULL, details TEXT NOT NULL, user_id INTEGER REFERENCES users(id), created_at TEXT NOT NULL
+    );
+    CREATE TABLE whatsapp_shares (
+      id INTEGER PRIMARY KEY, kind TEXT NOT NULL, repair_id INTEGER REFERENCES repairs(id),
+      assignment_id INTEGER REFERENCES repair_assignments(id), sale_id INTEGER REFERENCES sales(id),
+      recipient_name TEXT NOT NULL DEFAULT '', phone_last4 TEXT NOT NULL DEFAULT '', template TEXT NOT NULL DEFAULT '',
+      pdf_path TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'Opened',
+      user_id INTEGER REFERENCES users(id), created_at TEXT NOT NULL
+    );
+    CREATE TABLE repair_services (
+      id INTEGER PRIMARY KEY, code TEXT NOT NULL, name TEXT NOT NULL, category TEXT NOT NULL DEFAULT 'General',
+      standard_price_minor INTEGER NOT NULL DEFAULT 0 CHECK(standard_price_minor>=0),
+      min_price_minor INTEGER NOT NULL DEFAULT 0 CHECK(min_price_minor>=0),
+      max_price_minor INTEGER NOT NULL DEFAULT 0 CHECK(max_price_minor>=0),
+      duration_minutes INTEGER NOT NULL DEFAULT 0 CHECK(duration_minutes>=0),
+      notes TEXT NOT NULL DEFAULT '', active INTEGER NOT NULL DEFAULT 1 CHECK(active IN (0,1)),
+      created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+    );
+    CREATE UNIQUE INDEX idx_repair_services_code ON repair_services(code COLLATE NOCASE);
+    CREATE TABLE price_import_batches (
+      id INTEGER PRIMARY KEY, kind TEXT NOT NULL, source_name TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'Preview',
+      summary_json TEXT NOT NULL DEFAULT '{}', created_by INTEGER REFERENCES users(id),
+      created_at TEXT NOT NULL, applied_at TEXT
+    );
+    CREATE TABLE price_import_preview_rows (
+      id INTEGER PRIMARY KEY, batch_id INTEGER NOT NULL REFERENCES price_import_batches(id), row_no INTEGER NOT NULL,
+      entity_key TEXT NOT NULL DEFAULT '', label TEXT NOT NULL DEFAULT '', action TEXT NOT NULL, status TEXT NOT NULL,
+      errors_json TEXT NOT NULL DEFAULT '[]', old_json TEXT NOT NULL DEFAULT '{}', new_json TEXT NOT NULL DEFAULT '{}',
+      UNIQUE(batch_id,row_no)
+    );
+    CREATE TABLE price_change_history (
+      id INTEGER PRIMARY KEY, entity_type TEXT NOT NULL, entity_id INTEGER NOT NULL, entity_label TEXT NOT NULL DEFAULT '',
+      field TEXT NOT NULL, old_minor INTEGER, new_minor INTEGER, batch_id INTEGER REFERENCES price_import_batches(id),
+      user_id INTEGER REFERENCES users(id), details TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL
+    );
+    CREATE INDEX idx_repairs_priority ON repairs(priority,status,id);
+    CREATE INDEX idx_repairs_technician ON repairs(technician,id);
+    CREATE INDEX idx_repairs_expected ON repairs(expected_date,id);
+    CREATE INDEX idx_repair_photos_job_category ON repair_photos(repair_id,category,id);
+    CREATE INDEX idx_assignments_repair ON repair_assignments(repair_id,id);
+    CREATE INDEX idx_assignment_events_assignment ON repair_assignment_events(assignment_id,id);
+    CREATE INDEX idx_whatsapp_shares_repair ON whatsapp_shares(repair_id,id);
+    CREATE INDEX idx_price_batches_created ON price_import_batches(created_at,id);
+    CREATE INDEX idx_price_preview_batch ON price_import_preview_rows(batch_id,row_no);
+    CREATE INDEX idx_price_history_entity ON price_change_history(entity_type,entity_id,id);
   `]
 ]
 

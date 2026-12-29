@@ -1,4 +1,4 @@
-﻿const { registerDiagnostics } = require('./diagnostics.cjs')
+const { registerDiagnostics } = require('./diagnostics.cjs')
 
 const money = amount => 'Rs. ' + amount.toLocaleString('en-LK', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 const utc = day => new Date(Date.parse(day + 'T00:00:00+05:30')).toISOString()
@@ -6,7 +6,7 @@ const shift = (day, offset) => new Date(Date.parse(day + 'T00:00:00Z') + offset 
 const cents = column => column + '_minor'
 
 function registerInsights(api) {
-  const { register, one, rows, run, tx, minor, integer, now, text, required, localDay, checkedDate,
+  const { register, one, rows, run, tx, minor, integer, now, text, required, localDay, checkedDate, addDays, warrantyStatusSql, warrantyRows,
     manage, staff, sales, service, getUser, canManage, audit, repairList, paymentMethod } = api
   const { diagnostic } = registerDiagnostics(api)
   const canSell = () => sales.includes(getUser().role)
@@ -86,6 +86,22 @@ function registerInsights(api) {
     return rows(`SELECT p.id,p.name,p.sku,p.category,${availability} quantity,p.min_quantity FROM products p
       WHERE p.archived=0 AND (${availability}<p.min_quantity OR ${availability}=0) ORDER BY quantity,p.name`)
   }
+  function warrantySummary() {
+    const today = localDay()
+    const soon = addDays(today, 30)
+    const counts = one(`WITH classified AS (SELECT (${warrantyStatusSql('w')}) status,w.ends_on FROM warranties w)
+      SELECT COUNT(*) total,SUM(status='Active') active,SUM(status='Active' AND ends_on BETWEEN ? AND ?) expiringSoon,
+        SUM(status='Expired') expired,SUM(status='Under Service') underService,SUM(status='Warranty Claim') claims,
+        SUM(status='No Warranty') noWarranty FROM classified`, today, soon)
+    return { counts: { total: Number(counts.total || 0), active: Number(counts.active || 0),
+        expiringSoon: Number(counts.expiringSoon || 0), expired: Number(counts.expired || 0),
+        underService: Number(counts.underService || 0), claims: Number(counts.claims || 0),
+        noWarranty: Number(counts.noWarranty || 0) },
+      expiring: warrantyRows('w.ends_on BETWEEN ? AND ?', [today, soon], 'w.ends_on ASC,w.id DESC', 6),
+      recentClaims: rows(`SELECT cl.id,cl.status,cl.notes,cl.created_at,w.warranty_code,w.description,c.name customer,r.job_no
+        FROM warranty_claims cl JOIN warranties w ON w.id=cl.warranty_id LEFT JOIN customers c ON c.id=w.customer_id
+        LEFT JOIN repairs r ON r.id=cl.repair_id ORDER BY cl.id DESC LIMIT 6`) }
+  }
   function summary(from = localDay(), to = from) {
     const currentDay = localDay()
     const day = canSell() ? financial(currentDay, currentDay) : null
@@ -96,6 +112,7 @@ function registerInsights(api) {
     const repairs = canRepair() ? one(`SELECT COUNT(CASE WHEN status NOT IN ('Delivered','Cancelled','Unrepairable') THEN 1 END) active,
       COUNT(CASE WHEN status IN ('Repair Completed','Ready for Collection') THEN 1 END) completed FROM repairs`) : { active: null, completed: null }
     const owing = canManage() ? outstanding() : []
+    const warrantyInfo = warrantySummary()
     return { revenue: period?.revenue ?? null, todayRevenue: day?.revenue ?? null, monthlyRevenue: monthly?.revenue ?? null,
       paid: period?.collected ?? null, transactions: period?.invoices ?? null, expenses: canManage() ? day.expenses : null,
       grossProfit: canManage() ? day.grossProfit : null, operatingProfit: canManage() ? day.operatingProfit : null, ...repairs,
@@ -109,7 +126,9 @@ function registerInsights(api) {
       recentRepairs: canRepair() ? repairList().slice(0, 6) : [],
       ready: canRepair() ? repairList('Ready for Collection').slice(0, 6) : [],
       repairStatuses: canRepair() ? rows('SELECT status,COUNT(*) count FROM repairs GROUP BY status ORDER BY count DESC') : [],
-      bestSellers: canSell() ? topProducts(from, to) : [] }
+      bestSellers: canSell() ? topProducts(from, to) : [],
+      warranties: warrantyInfo.counts, expiringWarranties: warrantyInfo.expiring,
+      recentWarrantyClaims: warrantyInfo.recentClaims }
   }
   register('dashboard:summary', staff, ({ from, to }) => summary(from, to))
   function report(from, to) {

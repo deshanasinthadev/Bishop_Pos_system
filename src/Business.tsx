@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
-import { ArrowRight, Check, Copy, FileSpreadsheet, Plus, Search, ShieldCheck, Sparkles, X } from 'lucide-react'
-import type { Customer, Product, Quote, QuoteLine, Repair, Restock, Role, Row, SaleDetail, SearchHit } from './types'
+import { ArrowRight, CalendarClock, Check, Copy, FileSpreadsheet, MessageCircle, MonitorSmartphone, Plus, Printer, ScanBarcode, Search, ShieldCheck, Sparkles, X } from 'lucide-react'
+import type { Customer, CustomerProfile, DisplayInfo, HardwareSettings, PriceBatch, PricePreviewRow, PrinterInfo, Product, Quote, QuoteLine, Repair, RepairService, Restock, Role, Row, SaleDetail, SearchHit } from './types'
+import { CustomerDisplay } from './CustomerDisplay'
 import { Badge, Empty, Field, Heading, InlineError, Modal, Output, Save, Select, Skeleton, Table, TextArea } from './ui'
 import { dateOnly, dateTime, formValues, manager, messageOf, money, str, today, useWork } from './ui-helpers'
 import { devices, methods } from './repair-options'
@@ -65,6 +66,7 @@ export function InvoiceDialog({ id, role, onClose, onChanged }: { id: number; ro
   const [sale, setSale] = useState<SaleDetail>()
   const [loadError, setLoadError] = useState('')
   const [returning, setReturning] = useState(false)
+  const [whatsAppNotice, setWhatsAppNotice] = useState('')
   const { error, busy, perform } = useWork()
   useEffect(() => {
     let alive = true
@@ -80,6 +82,19 @@ export function InvoiceDialog({ id, role, onClose, onChanged }: { id: number; ro
         { label: 'Unit price', cell: row => money(row.unit_price) },{ label: 'Discount', cell: row => money(row.discount) },{ label: 'Returned', cell: row => row.returned }]} />
       <div className="detail-totals"><span>Total <strong>{money(sale.netTotal)}</strong></span><span>Paid <strong>{money(sale.netPaid)}</strong></span><span>Balance <strong>{money(sale.netTotal-sale.netPaid)}</strong></span></div>
       <Output kind="invoice" id={sale.id} thermal />
+      <div className="actions invoice-actions">
+        <button className="button secondary" disabled={busy || !(sale.whatsapp_number || sale.phone)} onClick={() => void perform(async () => {
+          const result = await window.bishop.request<{ pdfPath: string }>('sales:whatsapp', { id: sale.id })
+          setWhatsAppNotice(`Invoice PDF saved to ${result.pdfPath}. WhatsApp is open — attach that PDF file to the chat.`)
+        })}><MessageCircle size={16} /> Share via WhatsApp</button>
+        <span className="muted">{(sale.whatsapp_number || sale.phone) ? 'Generates the PDF, then opens WhatsApp with a ready message.' : 'Add a customer phone number to use WhatsApp sharing.'}</span>
+      </div>
+      {whatsAppNotice && <p role="status" className="success-note">{whatsAppNotice}</p>}
+      {!!sale.warranties?.length && <><h3>Warranty records from this invoice</h3>
+        <Table rows={sale.warranties} columns={[{ label: 'Warranty ID', cell: row => str(row.warranty_code || 'WAR-' + str(row.id)) },
+          { label: 'Product', cell: row => [row.description || row.product_name || row.product, row.brand, row.model].filter(Boolean).join(' — ') },
+          { label: 'Serial', cell: row => str(row.serial_number || '—') },{ label: 'Qty', cell: row => str(row.quantity || 1) },
+          { label: 'Expires', cell: row => dateOnly(row.ends_on) },{ label: 'Status', cell: row => <Badge status={str(row.status || row.warranty_status || 'Active')} /> }]} /></>}
       {manager(role) && sale.items.some(item => item.quantity > item.returned) && <button className="button secondary" onClick={() => setReturning(!returning)}>{returning ? 'Cancel return' : 'Return an item'}</button>}
       {returning && <form className="feature-form" data-dirty onSubmit={event => {
         event.preventDefault(); const values = formValues(event)
@@ -95,6 +110,59 @@ export function InvoiceDialog({ id, role, onClose, onChanged }: { id: number; ro
       {sale.returns.length > 0 && <Table rows={sale.returns} columns={[{ label: 'Returned', cell: row => str(row.name) },{ label: 'Quantity', cell: row => str(row.quantity) },
         { label: 'Credit', cell: row => money(Number(row.amount_minor)/100) },{ label: 'Refund paid', cell: row => money(Number(row.refund_minor)/100) }]} />}
     </> : !loadError && <Skeleton />}
+  </Modal>
+}
+
+export function CustomerProfileDialog({ customer, onClose, onInvoice }: { customer: Customer; role: Role; onClose: () => void; onInvoice: (id: number) => void }) {
+  const [profile, setProfile] = useState<CustomerProfile>()
+  const [loadError, setLoadError] = useState('')
+  useEffect(() => {
+    let active = true
+    window.bishop.request<CustomerProfile>('customers:profile', { id: customer.id })
+      .then(value => { if (active) setProfile(value) }).catch(reason => { if (active) setLoadError(messageOf(reason)) })
+    return () => { active = false }
+  }, [customer.id])
+  const duration = (row: Row) => {
+    const parts = [Number(row.duration_months || 0) ? `${row.duration_months} mo.` : '', Number(row.duration_days || 0) ? `${row.duration_days} days` : '']
+    return parts.filter(Boolean).join(' + ') || '—'
+  }
+  const paymentRows = ((profile?.payments || []).concat(profile?.repairPayments || [])) as Row[]
+  return <Modal title={'Customer profile · ' + customer.name} onClose={onClose} wide>
+    <InlineError message={loadError} />
+    {!profile ? !loadError && <Skeleton /> : <>
+      <div className="detail-heading"><div><h3>{profile.customer.name}</h3><p>{profile.customer.phone || 'No phone'} · {profile.customer.whatsapp_number || profile.customer.phone || 'No WhatsApp'} · {profile.customer.address || 'No address'}</p></div>
+        <Badge status={profile.summary.outstanding > 0 ? 'Outstanding' : 'Paid'} /></div>
+      <div className="detail-totals profile-totals">
+        <span>Total purchases <strong>{profile.summary.purchases}</strong></span><span>Total spent <strong>{money(profile.summary.totalSpending)}</strong></span>
+        <span>Paid <strong>{money(profile.summary.totalPaid)}</strong></span><span>Outstanding <strong>{money(profile.summary.outstanding)}</strong></span>
+        <span>Active warranties <strong>{profile.summary.activeWarranties}</strong></span><span>Expired warranties <strong>{profile.summary.expiredWarranties}</strong></span>
+        <span>Under service / claims <strong>{profile.summary.serviceWarranties}</strong></span><span>Repairs <strong>{profile.summary.repairs}</strong></span>
+      </div>
+      <h3>Invoices</h3>
+      <Table rows={profile.invoices} empty="No purchases yet" columns={[{ label: 'Invoice', cell: row => <button className="text-button" onClick={() => onInvoice(Number(row.id))}>{str(row.invoice_no)}</button> },
+        { label: 'Date', cell: row => dateTime(row.created_at) },{ label: 'Total', cell: row => money(row.netTotal) },{ label: 'Paid', cell: row => money(row.netPaid) },
+        { label: 'Balance', cell: row => money(Number(row.netTotal) - Number(row.netPaid)) }]} />
+      <h3>Purchased products</h3>
+      <Table rows={profile.items} empty="No purchased products" columns={[{ label: 'Product', cell: row => [row.name, row.brand, row.model].filter(Boolean).join(' — ') },
+        { label: 'Invoice', cell: row => str(row.invoice_no) },{ label: 'Qty', cell: row => str(row.quantity) },
+        { label: 'Serials', cell: row => (Array.isArray(row.serialNumbers) ? row.serialNumbers.join(', ') : '') || str(row.warranty_serials || '—') },
+        { label: 'Warranty IDs', cell: row => str(row.warranty_codes || '—') },{ label: 'Amount', cell: row => money(Number(row.unit_price) * Number(row.quantity) - Number(row.discount)) }]} />
+      <h3>Warranties</h3>
+      <Table rows={profile.warranties} empty="No warranties" columns={[{ label: 'Warranty ID', cell: row => str(row.warranty_code || 'WAR-' + str(row.id)) },
+        { label: 'Product', cell: row => [row.description || row.product, row.brand, row.model].filter(Boolean).join(' — ') },
+        { label: 'Serial', cell: row => str(row.serial_number || '—') },{ label: 'Period', cell: row => duration(row) },
+        { label: 'Expires', cell: row => dateOnly(row.ends_on) },{ label: 'Status', cell: row => <Badge status={str(row.status || 'Active')} /> }]} />
+      <h3>Repair history</h3>
+      <Table rows={profile.repairs} empty="No repairs" columns={[{ label: 'Job', cell: row => str(row.job_no) },
+        { label: 'Device', cell: row => [row.device_type, row.brand, row.model, row.serial_number].filter(Boolean).join(' · ') },
+        { label: 'Status', cell: row => <Badge status={str(row.status)} /> },{ label: 'Total', cell: row => money(row.final_cost || row.estimated_cost) },
+        { label: 'Paid', cell: row => money(row.paid) },{ label: 'Date', cell: row => dateOnly(row.created_at) }]} />
+      <h3>Payments</h3>
+      <Table rows={paymentRows}
+        empty="No payments recorded" columns={[{ label: 'Source', cell: row => str(row.invoice_no || row.job_no) },
+          { label: 'Method', cell: row => str(row.method) },{ label: 'Amount', cell: row => money(Number(row.amount_minor ?? Math.round(Number(row.amount || 0) * 100)) / 100) },
+          { label: 'Date', cell: row => dateTime(row.created_at) }]} />
+    </>}
   </Modal>
 }
 
@@ -173,6 +241,8 @@ function QuoteEditor({ quote, linked, role, onClose, onSaved }: { quote?: Quote;
       </div>)}
       <button type="button" className="button secondary" onClick={() => setLines(rows => [...rows,{ ...initialLine }])}><Plus size={15} /> Add line</button>
       <div className="form-grid"><Field label="Discount (Rs.)" name="discount" type="number" min="0" step=".01" defaultValue={(quote?.revision.discount_minor || 0)/100} />
+        <Field label="Estimated completion (days)" name="estimatedDays" type="number" min="0" max="3650" defaultValue={quote?.revision.estimated_days || 0} />
+        <Field label="Repair warranty (months)" name="warrantyMonths" type="number" min="0" max="120" defaultValue={quote?.revision.warranty_months || 0} />
         <div className="current-stock">Subtotal<strong>{money(lines.reduce((sum, line) => sum + line.quantity*line.unitMinor,0)/100)}</strong></div></div>
       <TextArea label="Quotation notes" name="notes" value={quote?.revision.notes} /><InlineError message={error} /><Save busy={busy}>Save quotation</Save>
     </form>
@@ -221,32 +291,61 @@ export function WarrantiesPage({ role }: { role: Role }) {
   const [query, setQuery] = useState('')
   const [selected, setSelected] = useState<Row & { claims: Row[] }>()
   const [creating, setCreating] = useState(false)
+  const [editing, setEditing] = useState(false)
   const [kind, setKind] = useState('Product')
+  const [statusFilter, setStatusFilter] = useState('')
+  const [from, setFrom] = useState('')
+  const [to, setTo] = useState('')
+  const [summary, setSummary] = useState<Row>()
   const { busy, error, perform } = useWork()
+  const loadSummary = useCallback(async () => setSummary(await window.bishop.request<Row>('warranties:summary')), [])
+  useEffect(() => { void perform(loadSummary) }, [loadSummary, perform])
   useEffect(() => {
     let active = true
     const timer = window.setTimeout(() => {
-      window.bishop.request<Row[]>('warranties:list', { search: query }).then(rows => { if (active) setList(rows) })
+      window.bishop.request<Row[]>('warranties:list', { search: query, status: statusFilter, from, to }).then(rows => { if (active) setList(rows) })
         .catch(reason => { if (active) void perform(async () => { throw reason }) })
     }, 140)
     return () => { active = false; window.clearTimeout(timer) }
-  }, [query, perform])
+  }, [query, statusFilter, from, to, perform])
+  const refreshSelected = async (id: number) => {
+    setSelected(await window.bishop.request('warranties:detail', { id }))
+    setList(await window.bishop.request('warranties:list', { search: query, status: statusFilter, from, to }))
+    await loadSummary()
+  }
+  const duration = (row: Row) => [Number(row.duration_months || 0) ? `${row.duration_months} mo.` : '', Number(row.duration_days || 0) ? `${row.duration_days} days` : ''].filter(Boolean).join(' + ') || '—'
   return <>
     <Heading title="Warranty Management" description="Look up device and part coverage, print certificates and record warranty claims."
       action={manager(role) && <button className="button primary" onClick={() => setCreating(true)}><Plus size={17} /> Register warranty</button>} />
-    <div className="page-tools"><Field label="Find coverage" value={query} onChange={event => setQuery(event.target.value)} placeholder="Customer, product, invoice or job" /></div>
+    {summary && <div className="detail-totals warranty-summary">
+      <span><CalendarClock size={15} /> Active <strong>{str(summary.active)}</strong></span><span>Expiring in 30 days <strong>{str(summary.expiringSoon)}</strong></span>
+      <span>Expired <strong>{str(summary.expired)}</strong></span><span>Under service <strong>{str(summary.underService)}</strong></span>
+      <span>Claims open <strong>{str(summary.claims)}</strong></span><span>Total <strong>{str(summary.total)}</strong></span></div>}
+    <div className="page-tools">
+      <Field label="Find coverage" value={query} onChange={event => setQuery(event.target.value)} placeholder="Phone, name, serial, warranty ID, invoice or job" />
+      <Select label="Status" name="status" value={statusFilter} onChange={setStatusFilter} options={[{ value: '', label: 'All statuses' }, 'Active', 'Expired', 'No Warranty', 'Under Service', 'Warranty Claim']} />
+      <Field label="Expires from" type="date" value={from} onChange={event => setFrom(event.target.value)} />
+      <Field label="Expires to" type="date" value={to} min={from} onChange={event => setTo(event.target.value)} /></div>
     <InlineError message={error} />
     <Table rows={list} empty="No matching warranties" columns={[
-      { label: 'Coverage', cell: row => <button className="text-button" onClick={() => void perform(async () => setSelected(await window.bishop.request('warranties:detail', { id: row.id })))}>{str(row.description)}</button> },
-      { label: 'Type', cell: row => str(row.kind) },{ label: 'Customer', cell: row => str(row.customer || 'Walk-in') },
-      { label: 'Source', cell: row => str(row.invoice_no || row.job_no) },{ label: 'Expires', cell: row => dateOnly(row.ends_on) },{ label: 'Status', cell: row => <Badge status={str(row.status)} /> }
+      { label: 'Warranty ID', cell: row => <button className="text-button" onClick={() => void perform(async () => { setSelected(await window.bishop.request('warranties:detail', { id: row.id })); setEditing(false) })}>{str(row.warranty_code || 'WAR-' + str(row.id))}</button> },
+      { label: 'Product / coverage', cell: row => <strong>{[row.description || row.product, row.brand, row.model].filter(Boolean).join(' — ')}</strong> },
+      { label: 'Serial', cell: row => str(row.serial_number || '—') },{ label: 'Type', cell: row => str(row.kind) },
+      { label: 'Customer', cell: row => str(row.customer || 'Walk-in') },{ label: 'Phone', cell: row => str(row.whatsapp_number || row.phone || '—') },
+      { label: 'Source', cell: row => str(row.invoice_no || row.job_no) },{ label: 'Period', cell: row => duration(row) },
+      { label: 'Expires', cell: row => dateOnly(row.ends_on) },{ label: 'Status', cell: row => <Badge status={str(row.status)} /> }
     ]} />
+    {!!summary?.expiring && Array.isArray(summary.expiring) && (summary.expiring as Row[]).length > 0 && <><h3>Expiring soon</h3>
+      <Table rows={summary.expiring as Row[]} empty="No warranties expiring soon" columns={[{ label: 'Warranty ID', cell: row => str(row.warranty_code || 'WAR-' + str(row.id)) },
+        { label: 'Customer', cell: row => str(row.customer || 'Walk-in') },{ label: 'Product', cell: row => str(row.description || row.product) },
+        { label: 'Serial', cell: row => str(row.serial_number || '—') },{ label: 'Expires', cell: row => dateOnly(row.ends_on) }]} /></>}
     {creating && <Modal title="Register warranty" onClose={() => setCreating(false)}>
       <form className="feature-form" data-dirty onSubmit={event => {
         event.preventDefault(); const values = formValues(event)
         void perform(async () => {
           const id = await window.bishop.request<number>('warranties:create', values)
-          setList(await window.bishop.request('warranties:list', { search: query }))
+          setList(await window.bishop.request('warranties:list', { search: query, status: statusFilter, from, to }))
+          await loadSummary()
           setSelected(await window.bishop.request('warranties:detail', { id })); setCreating(false)
         })
       }}><Select label="Coverage type" name="kind" options={['Product','Repair','Spare part']} value={kind} onChange={setKind} />
@@ -255,20 +354,51 @@ export function WarrantiesPage({ role }: { role: Role }) {
         <div className="form-grid"><Field label="Start date" name="startsOn" type="date" defaultValue={today()} required />
           <Field label="Expiry date" name="endsOn" type="date" required /></div>
         <Field label="Coverage description" name="description" />
+        <Field label="Serial number (optional)" name="serialNumber" />
+        <Select label="Warranty type" name="warrantyType" defaultValue="Shop Warranty" options={['Parts & Labour', 'Parts Only', 'Labour Only', 'Manufacturer Warranty', 'Shop Warranty', 'Repair Workmanship']} />
+        <TextArea label="Warranty terms" name="terms" />
         <InlineError message={error} /><Save busy={busy}>Register warranty</Save>
       </form>
     </Modal>}
     {selected && !creating && <Modal title={'Warranty · ' + str(selected.description)} onClose={() => setSelected(undefined)} wide>
       <InlineError message={error} />
-      <dl className="details-grid"><div><dt>Customer</dt><dd>{str(selected.customer || 'Walk-in')}</dd></div><div><dt>Linked record</dt><dd>{str(selected.invoice_no || selected.job_no)}</dd></div>
+      <dl className="details-grid"><div><dt>Warranty ID</dt><dd>{str(selected.warranty_code || 'WAR-' + str(selected.id))}</dd></div>
+        <div><dt>Customer</dt><dd>{str(selected.customer || 'Walk-in')} · {str(selected.whatsapp_number || selected.phone || '—')}</dd></div>
+        <div><dt>Linked record</dt><dd>{str(selected.invoice_no || selected.job_no)}</dd></div>
+        <div><dt>Product</dt><dd>{[selected.product || selected.description, selected.brand, selected.model].filter(Boolean).join(' — ')}</dd></div>
+        <div><dt>Serial</dt><dd>{str(selected.serial_number || '—')}</dd></div><div><dt>Quantity</dt><dd>{str(selected.quantity || 1)}</dd></div>
+        <div><dt>Type</dt><dd>{str(selected.warranty_type || 'Shop Warranty')} · {duration(selected)}</dd></div>
+        <div><dt>Status</dt><dd><Badge status={str(selected.status || selected.warranty_status || 'Active')} /></dd></div>
         <div><dt>Starts</dt><dd>{dateOnly(selected.starts_on)}</dd></div><div><dt>Expires</dt><dd>{dateOnly(selected.ends_on)}</dd></div></dl>
+      {!!selected.terms && <div className="terms-box"><strong>Warranty terms</strong><p>{str(selected.terms)}</p></div>}
       <Output kind="warranty" id={Number(selected.id)} />
+      {manager(role) && <button className="button secondary" onClick={() => setEditing(!editing)}>{editing ? 'Cancel warranty edit' : 'Edit warranty details'}</button>}
+      {manager(role) && editing && <form className="feature-form" data-dirty onSubmit={event => {
+        event.preventDefault(); const values = formValues(event)
+        void perform(async () => { await window.bishop.request('warranties:update', { ...values, id: selected.id }); setEditing(false); await refreshSelected(Number(selected.id)) })
+      }}><div className="form-grid">
+        <Field label="Serial number" name="serialNumber" defaultValue={str(selected.serial_number)} />
+        <Select label="Stored status" name="status" defaultValue={str(selected.warranty_status || 'Active')} options={['Active', 'Expired', 'No Warranty', 'Under Service', 'Warranty Claim']} />
+        <Field label="Start date" name="startsOn" type="date" defaultValue={str(selected.starts_on)} required />
+        <Field label="Expiry date" name="endsOn" type="date" defaultValue={str(selected.ends_on)} required />
+        <Select label="Warranty type" name="warrantyType" defaultValue={str(selected.warranty_type || 'Shop Warranty')} options={['Parts & Labour', 'Parts Only', 'Labour Only', 'Manufacturer Warranty', 'Shop Warranty', 'Repair Workmanship', 'No Warranty']} />
+        <Field label="Reason for change" name="reason" /></div>
+        <TextArea label="Warranty terms" name="terms" value={str(selected.terms)} />
+        <Save busy={busy}>Save warranty changes</Save></form>}
       <Table rows={selected.claims} empty="No warranty claims" columns={[{ label: 'Claim', cell: row => str(row.notes) },{ label: 'Replacement', cell: row => str(row.replacement) },
-        { label: 'Repair job', cell: row => str(row.job_no) },{ label: 'Date', cell: row => dateTime(row.created_at) }]} />
+        { label: 'Repair job', cell: row => str(row.job_no) },{ label: 'Repair status', cell: row => str(row.repair_status || '—') },
+        { label: 'Claim status', cell: row => role === 'cashier' ? <Badge status={str(row.status || 'Open')} /> : <form className="claim-status-form" onSubmit={event => {
+          event.preventDefault(); const values = formValues(event)
+          void perform(async () => { await window.bishop.request('warranties:claimStatus', { id: row.id, status: values.status }); await refreshSelected(Number(selected.id)) })
+        }}><select name="status" aria-label="Claim status" defaultValue={str(row.status || 'Open')}><option>Open</option><option>In Service</option><option>Resolved</option><option>Rejected</option></select><button className="button secondary" disabled={busy}>Update</button></form> },
+        { label: 'Date', cell: row => dateTime(row.created_at) }]} />
+      {Array.isArray(selected.auditLogs) && (selected.auditLogs as Row[]).length > 0 && <><h3>Warranty audit history</h3>
+        <Table rows={selected.auditLogs as Row[]} columns={[{ label: 'Date', cell: row => dateTime(row.created_at) },{ label: 'Action', cell: row => str(row.action) },
+          { label: 'Details', cell: row => str(row.details) },{ label: 'User', cell: row => str(row.user || 'System') }]} /></>}
       {role !== 'cashier' && str(selected.starts_on) <= today() && str(selected.ends_on) >= today() && <form className="feature-form" data-dirty onSubmit={event => {
         event.preventDefault(); const form = event.currentTarget; const values = formValues(event)
         void perform(async () => { await window.bishop.request('warranties:claim', { ...values, id: selected.id, createJob: values.createJob === 'on' })
-          setSelected(await window.bishop.request('warranties:detail', { id: selected.id })); form.reset() })
+          form.reset(); await refreshSelected(Number(selected.id)) })
       }}><TextArea label="Claim details" name="notes" required /><Field label="Replacement details" name="replacement" />
         <label className="checkbox-field"><input type="checkbox" name="createJob" /> Open a warranty repair job</label><Save busy={busy}>Record claim</Save></form>}
     </Modal>}
@@ -336,6 +466,253 @@ export function ActivityPage() {
   return <><Heading title="Activity Logs" description="Review account actions and changes to business records." /><InlineError message={error} />
     {busy ? <Skeleton /> : <Table rows={rows} columns={[{ label: 'Time', cell: row => dateTime(row.created_at) },{ label: 'User', cell: row => str(row.user || 'System') },
       { label: 'Action', cell: row => str(row.action) },{ label: 'Details', cell: row => str(row.details) }]} />}</>
+}
+
+const priceKinds = [
+  { id: 'products', label: 'Product Prices' },
+  { id: 'spareParts', label: 'Spare Part Prices' },
+  { id: 'services', label: 'Repair Service Prices' }
+] as const
+type PriceKind = typeof priceKinds[number]['id']
+const priceChangeText = (row: PricePreviewRow) => {
+  const format = (values: Row) => Object.entries(values)
+    .filter(([key]) => key.endsWith('_minor'))
+    .map(([key, value]) => `${key.replace('_minor', '').replace(/^\w/, letter => letter.toUpperCase())}: ${money(Number(value) / 100)}`)
+    .join(' · ') || '—'
+  return <>{format(row.old)}<br /><strong>{format(row.next)}</strong></>
+}
+
+export function PricesPage({ role }: { role: Role }) {
+  const [kind, setKind] = useState<PriceKind>('products')
+  const [products, setProducts] = useState<Product[]>([])
+  const [services, setServices] = useState<RepairService[]>([])
+  const [batches, setBatches] = useState<PriceBatch[]>([])
+  const [history, setHistory] = useState<Row[]>([])
+  const [preview, setPreview] = useState<(PriceBatch & { rows: PricePreviewRow[] }) | null>(null)
+  const [notice, setNotice] = useState('')
+  const [editingService, setEditingService] = useState<RepairService | 'new' | null>(null)
+  const { error, busy, perform } = useWork()
+  const refresh = useCallback(async () => {
+    const [productRows, serviceRows, batchRows, historyRows] = await Promise.all([
+      window.bishop.listProducts({ search: '', category: '' }),
+      window.bishop.request<RepairService[]>('prices:services'),
+      window.bishop.request<PriceBatch[]>('prices:importBatches'),
+      window.bishop.request<Row[]>('prices:history', {})
+    ])
+    setProducts(productRows); setServices(serviceRows); setBatches(batchRows); setHistory(historyRows)
+  }, [])
+  useEffect(() => { if (manager(role)) void perform(refresh) }, [perform, refresh, role])
+  if (!manager(role)) return <><Heading title="Price Management" description="Product, spare-part and repair service prices." />
+    <Empty title="Manager access required" detail="Only owners and admins can view or change price lists." /></>
+  const visibleProducts = kind === 'spareParts'
+    ? products.filter(product => ['Computer', 'Mobile'].includes(product.category))
+    : products
+  const doExport = (template: boolean) => void perform(async () => {
+    const done = await window.bishop.request<boolean>('prices:export', { kind, template })
+    setNotice(done ? (template ? 'Template saved' : 'Price list exported') : 'Export cancelled')
+  })
+  const doPreview = () => void perform(async () => {
+    setNotice('')
+    const result = await window.bishop.request<{ batchId: number; kind: PriceKind; summary: Row; rows: PricePreviewRow[] }>('prices:importPreview', { kind })
+    if (!result) return
+    setPreview({ id: result.batchId, kind: result.kind, source_name: str(result.summary.fileName), status: 'Preview', created_at: '', summary: result.summary, rows: result.rows })
+    await refresh()
+  })
+  const doApply = () => void perform(async () => {
+    if (!preview) return
+    if (!window.confirm('Apply the validated price changes in this preview? Current prices will be replaced for the ready rows.')) return
+    const result = await window.bishop.request<{ updated: number; created: number; failed: number; failures: string[] }>('prices:importApply', { id: preview.id })
+    setNotice(`Import applied — ${result.updated} updated, ${result.created} created, ${result.failed} failed` +
+      (result.failures.length ? '. ' + result.failures.join(' · ') : ''))
+    setPreview(null)
+    await refresh()
+  })
+  const openBatch = (id: number) => void perform(async () => {
+    const batch = await window.bishop.request<PriceBatch>('prices:importBatch', { id })
+    setPreview({ ...batch, rows: batch.rows || [] })
+  })
+  return <><Heading title="Price Management" description="Export, validate and safely update product, spare-part and repair service prices." />
+    <InlineError message={error} />{notice && <p role="status">{notice}</p>}
+    <div className="page-tools"><div className="segmented" aria-label="Price list">{priceKinds.map(item =>
+      <button key={item.id} aria-pressed={kind === item.id} onClick={() => { setKind(item.id); setPreview(null) }}>{item.label}</button>)}</div></div>
+    <section className="panel feature-panel">
+      <div className="panel-heading"><div><h2>{priceKinds.find(item => item.id === kind)?.label}</h2>
+        <p>Imports always show a preview with old vs new prices before anything changes.</p></div>
+        <div className="actions">
+          <button className="button secondary" disabled={busy} onClick={() => doExport(false)}><FileSpreadsheet size={15} /> Export XLSX</button>
+          <button className="button secondary" disabled={busy} onClick={() => doExport(true)}>Download template</button>
+          <button className="button primary" disabled={busy} onClick={doPreview}><FileSpreadsheet size={15} /> Import spreadsheet</button>
+        </div></div>
+      {kind === 'services' ? <><div className="actions"><button className="button primary" disabled={busy} onClick={() => setEditingService('new')}><Plus size={15} /> Add repair service</button></div>
+        <Table rows={services} empty="No repair services yet — add your first service or import a spreadsheet" columns={[
+          { label: 'Code', cell: service => str(service.code) }, { label: 'Service', cell: service => str(service.name) },
+          { label: 'Category', cell: service => str(service.category) },
+          { label: 'Standard price', cell: service => money(Number(service.standard_price_minor) / 100) },
+          { label: 'Min – Max', cell: service => money(Number(service.min_price_minor) / 100) + ' – ' + (Number(service.max_price_minor) ? money(Number(service.max_price_minor) / 100) : '—') },
+          { label: 'Duration', cell: service => Number(service.duration_minutes) ? service.duration_minutes + ' min' : '—' },
+          { label: 'Active', cell: service => <Badge status={service.active ? 'Active' : 'Inactive'} /> },
+          { label: 'Edit', cell: service => <button className="button secondary" onClick={() => setEditingService(service as RepairService)}>Edit</button> }]} /></>
+      : <Table rows={visibleProducts} empty="No products in this price list" columns={[
+          { label: 'Product ID', cell: product => str(product.id) }, { label: 'SKU', cell: product => str(product.sku) },
+          { label: 'Name', cell: product => str(product.name) },
+          ...(kind === 'products' ? [{ label: 'Buying price', cell: (product: Product) => money(Number(product.buying_price || 0)) }] : []),
+          { label: 'Selling price', cell: product => money(Number(product.selling_price)) },
+          ...(kind === 'products' ? [{ label: 'Wholesale price', cell: (product: Product) => product.wholesale_price ? money(Number(product.wholesale_price)) : '—' }] : [])]} />}
+    </section>
+    {preview && <section className="panel feature-panel">
+      <div className="panel-heading"><div><h2>Import preview — batch #{preview.id}</h2>
+        <p>{str(preview.source_name)} · {Number(preview.summary.ready || 0)} ready · {Number(preview.summary.errors || 0)} errors · {Number(preview.summary.unchanged || 0)} unchanged · {Number(preview.summary.creates || 0)} to create</p></div>
+        {preview.status !== 'Applied' && <div className="actions">
+          <button className="button secondary" onClick={() => setPreview(null)}>Discard preview</button>
+          <button className="button primary" disabled={busy || !Number(preview.summary.ready || 0)} onClick={doApply}>Confirm & apply prices</button></div>}</div>
+      <Table rows={preview.rows || []} empty="No rows in this import" columns={[
+        { label: 'Row', cell: row => str(row.rowNo ?? row.row_no) }, { label: 'Key', cell: row => str(row.entityKey ?? row.entity_key) },
+        { label: 'Item', cell: row => str(row.label) }, { label: 'Action', cell: row => <Badge status={str(row.action)} /> },
+        { label: 'Status', cell: row => <Badge status={str(row.status)} /> },
+        { label: 'Old → New price', cell: row => priceChangeText(row as PricePreviewRow) },
+        { label: 'Errors', cell: row => Array.isArray(row.errors) && row.errors.length ? (row.errors as string[]).join(' · ') : '—' }]} />
+    </section>}
+    <section className="feature-stack">
+      <div className="panel feature-panel"><h2>Import history</h2>
+        <Table rows={batches} empty="No imports yet" columns={[
+          { label: 'Batch', cell: batch => '#' + str(batch.id) }, { label: 'List', cell: batch => str(batch.kind) },
+          { label: 'File', cell: batch => str(batch.source_name) }, { label: 'Status', cell: batch => <Badge status={str(batch.status)} /> },
+          { label: 'By', cell: batch => str(batch.user) }, { label: 'Created', cell: batch => dateTime(batch.created_at) },
+          { label: 'Result', cell: batch => { const result = batch.summary?.result as Row | undefined
+            return result ? `${result.updated} updated · ${result.created} created · ${result.failed} failed` : 'Preview only' } },
+          { label: 'View', cell: batch => <button className="button secondary" onClick={() => openBatch(Number(batch.id))}>Details</button> }]} />
+      </div>
+      <div className="panel feature-panel"><h2>Price change history</h2>
+        <Table rows={history} empty="No price changes recorded yet" columns={[
+          { label: 'Time', cell: row => dateTime(row.created_at) }, { label: 'Item', cell: row => str(row.entity_type) + ' · ' + str(row.entity_label) },
+          { label: 'Field', cell: row => str(row.field) },
+          { label: 'Old price', cell: row => row.old_minor == null ? '—' : money(Number(row.old_minor) / 100) },
+          { label: 'New price', cell: row => row.new_minor == null ? '—' : money(Number(row.new_minor) / 100) },
+          { label: 'Source', cell: row => str(row.details) }, { label: 'By', cell: row => str(row.user) }]} />
+      </div>
+    </section>
+    {editingService && <ServiceEditor service={editingService === 'new' ? undefined : editingService} onClose={() => setEditingService(null)}
+      onSaved={() => { setEditingService(null); void perform(refresh) }} />}
+  </>
+}
+function strictNumber(value: unknown) { const parsed = Number(value); return Number.isFinite(parsed) ? parsed : 0 }
+
+function ServiceEditor({ service, onClose, onSaved }: { service?: RepairService; onClose: () => void; onSaved: () => void }) {
+  const { busy, error, perform } = useWork()
+  return <Modal title={service ? 'Edit repair service' : 'Add repair service'} onClose={onClose}>
+    <form className="feature-form" data-dirty onSubmit={event => {
+      event.preventDefault(); const values = formValues(event)
+      void perform(async () => { await window.bishop.request('prices:serviceSave',
+        { ...values, id: service?.id, standardPrice: strictNumber(values.standardPrice), minPrice: strictNumber(values.minPrice),
+          maxPrice: strictNumber(values.maxPrice), durationMinutes: strictNumber(values.durationMinutes), active: values.active === 'on' }); onSaved() })
+    }}>
+      <div className="form-grid">
+        <Field label="Service code" name="code" required defaultValue={service?.code} />
+        <Field label="Service name" name="name" required defaultValue={service?.name} />
+        <Field label="Category" name="category" defaultValue={service?.category || 'General'} />
+        <Field label="Standard price (Rs.)" name="standardPrice" type="number" min="0" step=".01" required defaultValue={service ? service.standard_price_minor / 100 : 0} />
+        <Field label="Minimum price (Rs.)" name="minPrice" type="number" min="0" step=".01" defaultValue={service ? service.min_price_minor / 100 : 0} />
+        <Field label="Maximum price (Rs.)" name="maxPrice" type="number" min="0" step=".01" defaultValue={service ? service.max_price_minor / 100 : 0} />
+        <Field label="Duration (minutes)" name="durationMinutes" type="number" min="0" defaultValue={service?.duration_minutes || 0} />
+        <label className="checkbox-field"><input type="checkbox" name="active" defaultChecked={service ? Boolean(service.active) : true} /> Active</label>
+        <TextArea label="Notes" name="notes" value={service?.notes} />
+      </div>
+      <InlineError message={error} /><Save busy={busy}>Save service</Save>
+    </form>
+  </Modal>
+}
+
+export function HardwarePage({ role }: { role: Role }) {
+  const [values, setValues] = useState<HardwareSettings>({})
+  const [printers, setPrinters] = useState<PrinterInfo[]>([])
+  const [displays, setDisplays] = useState<DisplayInfo[]>([])
+  const [displayStatus, setDisplayStatus] = useState<{ open: boolean; mode: string; lastUpdatedAt: string | null } | null>(null)
+  const [notice, setNotice] = useState('')
+  const { error, busy, perform } = useWork()
+  const refresh = useCallback(async () => {
+    const [hardwareRows, printerRows, displayRows, status] = await Promise.all([
+      window.bishop.request<HardwareSettings>('hardware:get'),
+      window.bishop.request<PrinterInfo[]>('printers:list'),
+      window.bishop.request<DisplayInfo[]>('displays:list'),
+      window.bishop.request<{ open: boolean; mode: string; lastUpdatedAt: string | null }>('customerDisplay:status')
+    ])
+    setValues(hardwareRows); setPrinters(printerRows); setDisplays(displayRows); setDisplayStatus(status)
+  }, [])
+  useEffect(() => { void perform(refresh) }, [perform, refresh])
+  if (!manager(role)) return <><Heading title="Hardware Settings" description="Barcode scanner, thermal printer and customer display." />
+    <Empty title="Manager access required" detail="Only owners and admins can change hardware settings." /></>
+  const setValue = (key: keyof HardwareSettings, value: string) => setValues(current => ({ ...current, [key]: value }))
+  const save = () => void perform(async () => {
+    const saved = await window.bishop.request<HardwareSettings>('hardware:set', { values })
+    setValues(saved); setNotice('Hardware settings saved')
+    setDisplayStatus(await window.bishop.request('customerDisplay:status'))
+  })
+  const testPrint = () => void perform(async () => {
+    await window.bishop.request('documents:output', { kind: 'test-receipt', mode: 'thermal', silentPrint: true })
+    setNotice('Test receipt sent to the printer')
+  })
+  const toggleDisplayWindow = (open: boolean) => void perform(async () => {
+    await window.bishop.request(open ? 'customerDisplay:open' : 'customerDisplay:close')
+    setDisplayStatus(await window.bishop.request('customerDisplay:status'))
+    setNotice(open ? 'Customer display opened' : 'Customer display closed')
+  })
+  const selectedPrinterFound = !values.thermalPrinter || printers.some(printer => printer.name === values.thermalPrinter)
+  const toggle = (label: string, key: keyof HardwareSettings, defaultOn = false) =>
+    <label className="checkbox-field"><input type="checkbox" checked={values[key] ? values[key] === '1' : defaultOn}
+      onChange={event => setValue(key, event.target.checked ? '1' : '0')} /> {label}</label>
+  return <><Heading title="Hardware Settings" description="Barcode scanner, thermal receipt printer and the customer-facing second monitor." />
+    <InlineError message={error} />{notice && <p role="status">{notice}</p>}
+    <section className="feature-stack">
+      <div className="panel feature-panel"><div className="panel-heading"><div><h2><ScanBarcode size={18} /> Barcode scanner</h2>
+        <p>USB keyboard-wedge (HID) scanners are detected automatically on the POS screen — rapid scan bursts ending with Enter add the product and increase quantity on repeat scans. No need to click the search box first.</p></div>
+        <Badge status={values.scannerEnabled === '0' ? 'Disabled' : 'Ready'} /></div>
+        {toggle('Scanner auto-scan enabled', 'scannerEnabled', true)}
+        <p className="muted">Unknown barcodes show a notice on the POS with a one-tap “Register this product” option. Last scan is processed on the POS screen only.</p></div>
+      <div className="panel feature-panel"><div className="panel-heading"><div><h2><Printer size={18} /> Thermal receipt printer</h2>
+        <p>Windows printer driver printing (ESC/POS compatible). Choose the receipt printer once — silent auto-print sends receipts straight to it.</p></div>
+        <Badge status={selectedPrinterFound ? (values.thermalPrinter ? 'Connected' : 'System default') : 'Not found'} /></div>
+        <div className="form-grid">
+          <Select label="Receipt printer" name="thermalPrinter" value={values.thermalPrinter || ''}
+            onChange={value => setValue('thermalPrinter', value)}
+            options={[{ value: '', label: printers.length ? 'System default printer' : 'No printers detected' },
+              ...printers.map(printer => ({ value: printer.name, label: printer.displayName + (printer.isDefault ? ' (default)' : '') }))]} />
+          <Select label="Paper width" name="receiptSize" value={values.receiptSize === '58mm' ? '58mm' : '80mm'}
+            onChange={value => setValue('receiptSize', value)} options={['58mm', '80mm']} />
+        </div>
+        {toggle('Print receipt automatically after each completed sale', 'autoPrintReceipt')}
+        <div className="actions" style={{ marginTop: 10 }}><button className="button secondary" disabled={busy} onClick={testPrint}><Printer size={15} /> Test print</button></div>
+        <p className="muted">A disconnected printer never fails a saved sale — the receipt can be reprinted from the invoice at any time.</p></div>
+      <div className="panel feature-panel"><div className="panel-heading"><div><h2><MonitorSmartphone size={18} /> Customer display (second monitor)</h2>
+        <p>Welcome screen when idle, live checkout while scanning, and a payment-success screen after each sale. Only customer-safe totals are shown — never costs, stock or profit.</p></div>
+        <Badge status={displayStatus?.open ? 'Open' : 'Closed'} /></div>
+        <div className="form-grid">
+          <Select label="Customer display monitor" name="customerDisplayId" value={values.customerDisplayId || ''}
+            onChange={value => setValue('customerDisplayId', value)}
+            options={[{ value: '', label: displays.length > 1 ? 'Automatic (second monitor)' : 'Primary monitor (only one detected)' },
+              ...displays.map(display => ({ value: display.id, label: `${display.label} — ${display.width}×${display.height}${display.isPrimary ? ' (cashier)' : ''}` }))]} />
+        </div>
+        {toggle('Enable customer display', 'customerDisplayEnabled')}
+        {toggle('Fullscreen on the customer monitor', 'customerDisplayFullscreen')}
+        <div className="actions" style={{ marginTop: 10 }}>
+          <button className="button primary" disabled={busy} onClick={() => toggleDisplayWindow(true)}>Open customer display</button>
+          <button className="button secondary" disabled={busy || !displayStatus?.open} onClick={() => toggleDisplayWindow(false)}>Close</button>
+        </div>
+        <h3 style={{ marginTop: 18 }}>Display preview (sample checkout)</h3>
+        <div className="hardware-preview"><CustomerDisplay preview /></div></div>
+      <div className="panel feature-panel"><h2>Hardware diagnostics</h2>
+        <dl className="details-grid">
+          <div><dt>Barcode scanner</dt><dd>{values.scannerEnabled === '0' ? 'Auto-scan disabled in settings' : 'Keyboard-wedge listening on POS screen'}</dd></div>
+          <div><dt>Printers detected</dt><dd>{printers.length ? printers.map(printer => printer.displayName).join(', ') : 'None detected — check USB/network connection'}</dd></div>
+          <div><dt>Selected receipt printer</dt><dd>{values.thermalPrinter ? (selectedPrinterFound ? values.thermalPrinter : values.thermalPrinter + ' (not found — reconnect it)') : 'System default'}</dd></div>
+          <div><dt>Paper width</dt><dd>{values.receiptSize === '58mm' ? '58mm' : '80mm'}</dd></div>
+          <div><dt>Monitors detected</dt><dd>{displays.length || 'Unknown in this environment'}</dd></div>
+          <div><dt>Customer display window</dt><dd>{displayStatus?.open ? 'Open' : 'Closed'} · Mode: {displayStatus?.mode || 'welcome'}{displayStatus?.lastUpdatedAt ? ' · Last sync ' + dateTime(displayStatus.lastUpdatedAt) : ''}</dd></div>
+        </dl>
+        <div className="actions"><button className="button secondary" disabled={busy} onClick={() => void perform(refresh)}>Refresh diagnostics</button>
+          <button className="button primary" disabled={busy} onClick={save}><Check size={15} /> Save hardware settings</button></div>
+      </div>
+    </section>
+  </>
 }
 
 export function BackupPage({ onRestored }: { onRestored: () => void }) {
