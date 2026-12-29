@@ -410,3 +410,7 @@ dialog { border-radius: 20px; border-color: #e2eaf3; box-shadow: 0 30px 80px rgb
 ::-webkit-scrollbar-thumb { background: #c3d2e4; border-radius: 8px; border: 3px solid transparent; background-clip: content-box; }
 ::-webkit-scrollbar-thumb:hover { background: #9fb6d1; border: 3px solid transparent; background-clip: content-box; }
 ::-webkit-scrollbar-track { background: transparent; }
+.quick-add-form{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;margin:10px 0;padding:12px;border:1px dashed #93c5fd;border-radius:12px;background:#eff6ff}
+.quick-add-form>span{font-size:13px;color:#1e3a5f}
+.quick-add-form .field{flex:1 1 150px}
+.quick-add-form input[type=number]{width:130px}

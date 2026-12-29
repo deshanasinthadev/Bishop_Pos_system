@@ -53,6 +53,7 @@ function App() {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [dialog, setDialog] = useState<{ kind: string; item?: RecordValue } | null>(null)
+  const pendingScanCode = useRef<string | null>(null)
   const [globalOpen, setGlobalOpen] = useState(false)
   const [invoiceId, setInvoiceId] = useState<number | null>(null)
   const [profileCustomer, setProfileCustomer] = useState<Customer | null>(null)
@@ -426,7 +427,8 @@ function App() {
             serviceCharge={serviceCharge} setServiceCharge={setServiceCharge} paymentMethod={paymentMethod} setPaymentMethod={setPaymentMethod}
             paymentAmount={paymentAmount} setPaymentAmount={setPaymentAmount} subtotal={cartTotal} total={grandTotal} busy={submitting} onComplete={completeSale}
             scannerEnabled={hardware.scannerEnabled !== '0'}
-            onRegisterBarcode={code => setDialog({ kind: 'product', item: { barcode: code, sku: code } })}
+            canManageProducts={user.role === 'owner' || user.role === 'admin'} onProductsChanged={refresh}
+            onRegisterBarcode={code => { pendingScanCode.current = code; setDialog({ kind: 'product', item: { barcode: code, sku: code } }) }}
             onCartDisplay={state => { cartBusyRef.current = state.mode === 'checkout'; sendCustomerDisplay(state) }}
             onCustomersChanged={refresh}
             onHold={async label => { await window.bishop.request('sales:hold', { id: heldId, label, payload: { cart: cart.map(line => ({ id: line.product.id, quantity: line.quantity, discount: line.discount,
@@ -475,8 +477,17 @@ function App() {
         onQuote={item => { setRepairId(null); navigate('quotes'); setQuoteStart(item) }} />}
       {accountMode && !challenge && <AccountSettings key={accountMode} user={user} mode={accountMode} close={() => setAccountMode(null)}
         onPinSaved={() => { setAccountMode(null); notify('Security PIN saved') }} confirmLogout={confirmSignOut} onLogout={endSession} />}
-      {dialog && <RecordDialog dialog={dialog} onClose={() => setDialog(null)} customers={customers} products={products} suppliers={suppliers} role={user.role} error={error} busy={submitting} onSave={async (kind, values) => {
-        if (kind === 'product') await action(() => window.bishop.saveProduct(values), 'Product saved')
+      {dialog && <RecordDialog dialog={dialog} onClose={() => { pendingScanCode.current = null; setDialog(null) }} customers={customers} products={products} suppliers={suppliers} role={user.role} error={error} busy={submitting} onSave={async (kind, values) => {
+        if (kind === 'product') {
+          const saved = await action(() => window.bishop.saveProduct(values), 'Product saved')
+          const pendingCode = pendingScanCode.current
+          pendingScanCode.current = null
+          if (saved && pendingCode && (String(values.sku || '').toLowerCase() === pendingCode.toLowerCase() || String(values.barcode || '').toLowerCase() === pendingCode.toLowerCase())) {
+            const match = (await window.bishop.listProducts({ search: pendingCode, category: '' }))
+              .find(product => product.sku.toLowerCase() === pendingCode.toLowerCase() || product.barcode?.toLowerCase() === pendingCode.toLowerCase())
+            if (match) { addToCart(match); notify(`‘${match.name}’ added to the sale`) }
+          }
+        }
         if (kind === 'adjust') await action(() => window.bishop.adjustStock({ id: Number(values.id), delta: Number(values.delta), reason: asString(values.reason) }), 'Stock adjusted')
         if (kind === 'customer') await action(() => window.bishop.saveCustomer(values), 'Customer saved')
         if (kind === 'supplier') await action(() => window.bishop.saveSupplier(values), 'Supplier saved')
@@ -529,7 +540,7 @@ function PointOfSale(props: {
   discount: number; setDiscount: (value: number) => void; serviceCharge: number; setServiceCharge: (value: number) => void
   paymentMethod: string; setPaymentMethod: (value: string) => void; paymentAmount: string; setPaymentAmount: (value: string) => void
   subtotal: number; total: number; busy: boolean; onComplete: (payments: { method: string; amount: number }[]) => Promise<boolean | undefined>
-  scannerEnabled?: boolean; onRegisterBarcode?: (code: string) => void
+  scannerEnabled?: boolean; onRegisterBarcode?: (code: string) => void; canManageProducts?: boolean; onProductsChanged?: () => Promise<void>
   onCartDisplay?: (state: CustomerDisplayState) => void
   onCustomersChanged?: () => Promise<void>
   onHold: (label: string) => Promise<void>; onResume: (id: number) => Promise<void>
@@ -545,6 +556,11 @@ function PointOfSale(props: {
   const [newCustomerName, setNewCustomerName] = useState('')
   const [profileHint, setProfileHint] = useState<CustomerProfile | null>(null)
   const [scanNotice, setScanNotice] = useState<{ code: string; message: string; unknown: boolean } | null>(null)
+  const [quickName, setQuickName] = useState('')
+  const [quickSelling, setQuickSelling] = useState('')
+  const [quickBuying, setQuickBuying] = useState('')
+  const searchInputRef = useRef<HTMLInputElement>(null)
+  useEffect(() => { setQuickName(''); setQuickSelling(''); setQuickBuying('') }, [scanNotice?.code])
   const scanBuffer = useRef({ text: '', first: 0, last: 0 })
   const scanQueue = useRef<Promise<void>>(Promise.resolve())
   const lastScanAt = useRef(0)
@@ -633,12 +649,33 @@ function PointOfSale(props: {
     props.addToCart(match)
     setScanNotice(null)
   }
+  const quickAddAndSell = () => {
+    const code = scanNotice?.code
+    if (!code) return
+    void perform(async () => {
+      const name = quickName.trim()
+      const sellingPrice = Number(quickSelling)
+      if (!name) throw new Error('Enter the product name')
+      if (!Number.isFinite(sellingPrice) || sellingPrice <= 0) throw new Error('Enter a selling price above zero')
+      const buyingPrice = quickBuying.trim() === '' ? 0 : Number(quickBuying)
+      if (!Number.isFinite(buyingPrice) || buyingPrice < 0) throw new Error('Enter a buying price of zero or more')
+      await window.bishop.saveProduct({ name, sku: code, barcode: code, category: 'Other', brand: '', model: '',
+        buyingPrice, sellingPrice, wholesalePrice: 0, quantity: 1, minQuantity: 3, warrantyMonths: 0, warrantyDays: 0, warrantyType: '', description: '', location: '' })
+      const match = (await window.bishop.listProducts({ search: code, category: '' }))
+        .find(product => product.sku.toLowerCase() === code.toLowerCase() || product.barcode?.toLowerCase() === code.toLowerCase())
+      if (!match) throw new Error('Product saved but could not be found — search for it to add it to the sale')
+      await props.onProductsChanged?.()
+      props.addToCart(match)
+      setScanNotice({ code, message: `‘${match.name}’ saved and added to the sale.`, unknown: false })
+      searchInputRef.current?.focus()
+    })
+  }
   useEffect(() => {
     if (props.scannerEnabled === false) return
     const handle = (event: KeyboardEvent) => {
       if (document.querySelector('dialog[open]')) return
       const target = event.target as HTMLElement | null
-      if (target?.isContentEditable) return
+      if (target?.isContentEditable || target?.closest?.('.quick-add-form')) return
       const buffer = scanBuffer.current
       const now = Date.now()
       if (event.key === 'Enter') {
@@ -694,7 +731,7 @@ function PointOfSale(props: {
     <InlineError message={error} />
     <div className="pos-layout">
       <section className="panel product-picker">
-        <div className="pos-search"><Search size={17} /><input autoFocus aria-label="Search products" placeholder="Product, SKU or barcode" value={productSearch}
+        <div className="pos-search"><Search size={17} /><input ref={searchInputRef} autoFocus aria-label="Search products" placeholder="Product, SKU or barcode" value={productSearch}
           onChange={event => setProductSearch(event.target.value)}
           onBlur={event => {
             if (props.scannerEnabled === false || document.querySelector('dialog[open]')) return
@@ -710,8 +747,16 @@ function PointOfSale(props: {
         }}><Barcode size={17} /><input name="barcode" aria-label="Scan barcode" placeholder="Scan barcode or enter SKU" required /><button className="text-button">Add</button></form>
         {scanNotice && <div className="scan-alert" role="alert"><span>{scanNotice.message}</span>
           <span className="actions">
-            {scanNotice.unknown && props.onRegisterBarcode && <button className="button secondary" onClick={() => { props.onRegisterBarcode?.(scanNotice.code); setScanNotice(null) }}>Register this product</button>}
+            {scanNotice.unknown && props.canManageProducts && props.onRegisterBarcode && <button className="button secondary" onClick={() => { props.onRegisterBarcode?.(scanNotice.code); setScanNotice(null) }}>Register with full details</button>}
             <button className="button secondary" onClick={() => setScanNotice(null)}>Dismiss</button></span></div>}
+        {scanNotice?.unknown && props.canManageProducts && <form className="quick-add-form" onSubmit={event => { event.preventDefault(); quickAddAndSell() }}>
+          <span>New product <strong>{scanNotice.code}</strong></span>
+          <label className="field"><span>Name</span><input autoFocus value={quickName} onChange={event => setQuickName(event.target.value)} placeholder="Product name" required /></label>
+          <label className="field"><span>Selling price</span><input type="number" min="0" step="0.01" value={quickSelling} onChange={event => setQuickSelling(event.target.value)} placeholder="0.00" required /></label>
+          <label className="field"><span>Buying price (optional)</span><input type="number" min="0" step="0.01" value={quickBuying} onChange={event => setQuickBuying(event.target.value)} placeholder="0.00" /></label>
+          <button type="submit" className="button primary" disabled={busy}>Save &amp; add to sale</button>
+        </form>}
+        {scanNotice?.unknown && !props.canManageProducts && <div className="scan-alert" role="alert"><span>Ask a manager (owner/admin) to register this product before it can be sold.</span></div>}
         <div className="category-chips">{categories.map(item => <button key={item} className={category === item ? 'selected' : ''} onClick={() => setCategory(item)}>{item}</button>)}</div>
         <div className="product-grid">{visible.map(product => <button className="product-tile" key={product.id} disabled={product.quantity === 0} onClick={() => props.addToCart(product)}>
           <span className="product-tile-icon">{product.image ? <img src={product.image} alt="" /> : <Package size={19} />}</span><strong>{product.name}</strong><small>{product.sku} · {product.quantity} available</small><span className="product-tile-price">{money(product.selling_price)}</span>
