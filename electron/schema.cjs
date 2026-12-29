@@ -359,20 +359,44 @@ function ensureSchema(db) {
   // tables that migrations would have added (their version numbering diverged
   // from this build's). Add anything this build needs — idempotently — rather
   // than failing later with errors like "table customers has no column named
-  // whatsapp_number". Runs only when no migrations are pending.
-  const run = sql => { try { db.raw.run(sql) } catch { /* tolerated per statement */ } }
+  // whatsapp_number" or "table products has no column named warranty_days".
+  //
+  // Deliberately NOT one big transaction: each statement runs on its own and
+  // the database file is persisted after every phase, so one failing
+  // statement (e.g. a unique index over legacy duplicate values) can never
+  // roll back columns that were added successfully. Failures are logged
+  // instead of swallowed, so the terminal shows exactly what was skipped.
+  const added = []
+  let dirty = false
+  const persist = () => {
+    if (!dirty) return
+    dirty = false
+    try { db.persist?.() } catch (error) { console.warn('Schema ensure: could not save database file:', error.message) }
+  }
+  const run = (sql, label) => {
+    try { db.raw.run(sql); dirty = true; return true }
+    catch (error) { console.warn(`Schema ensure skipped ${label}: ${error.message}`); return false }
+  }
   const columnsOf = table => {
     try { return new Set(db.raw.exec(`PRAGMA table_info(${table})`)[0]?.values.map(row => row[1]) ?? []) } catch { return new Set() }
   }
-  let addedCount = 0
-  const ensureColumns = (table, definitions) => {
-    const existing = columnsOf(table)
-    const added = []
-    for (const [column, definition] of definitions) {
-      if (!existing.has(column)) { run(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`); added.push(column); addedCount++ }
-    }
-    return added
+  const tableExists = table => {
+    try { return (db.raw.exec(`SELECT 1 FROM sqlite_master WHERE type='table' AND name='${table}'`)[0]?.values.length ?? 0) > 0 } catch { return false }
   }
+  const ensureColumns = (table, definitions) => {
+    if (!tableExists(table)) return []
+    const existing = columnsOf(table)
+    const newlyAdded = []
+    for (const [column, definition] of definitions) {
+      if (existing.has(column)) continue
+      if (run(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`, `${table}.${column}`) && columnsOf(table).has(column)) {
+        newlyAdded.push(column); added.push(`${table}.${column}`)
+      }
+    }
+    return newlyAdded
+  }
+  const phase = (label, work) => { try { work() } catch (error) { console.warn(`Schema ensure phase "${label}" stopped:`, error.message) } persist() }
+
   const tables = [
     'CREATE TABLE IF NOT EXISTS remembered_sessions (token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), expires_at TEXT NOT NULL)',
     'CREATE TABLE IF NOT EXISTS staff_admins (user_id INTEGER PRIMARY KEY REFERENCES users(id))',
@@ -424,28 +448,29 @@ function ensureSchema(db) {
     stock_movements: [['quantity_before', 'INTEGER'], ['quantity_after', 'INTEGER']],
     purchases: [['paid_minor', 'INTEGER']]
   }
-  try {
-    db.transaction(() => {
-      for (const sql of tables) run(sql)
-      for (const [table, definitions] of Object.entries(addedColumns)) ensureColumns(table, definitions)
-      for (const [table, columns] of Object.entries(moneyColumns)) {
-        const added = ensureColumns(table, columns.map(column => [column + '_minor', 'INTEGER NOT NULL DEFAULT 0']))
-        for (const minorColumn of added) run(`UPDATE ${table} SET ${minorColumn}=CAST(ROUND(${minorColumn.slice(0, -6)}*100) AS INTEGER)`)
-        const assignments = columns.map(column => `${column}_minor=CAST(ROUND(NEW.${column}*100) AS INTEGER)`).join(',')
-        run(`CREATE TRIGGER IF NOT EXISTS ${table}_minor_insert AFTER INSERT ON ${table} BEGIN UPDATE ${table} SET ${assignments} WHERE id=NEW.id; END`)
-        run(`CREATE TRIGGER IF NOT EXISTS ${table}_minor_update AFTER UPDATE OF ${columns.join(',')} ON ${table} BEGIN UPDATE ${table} SET ${assignments} WHERE id=NEW.id; END`)
-      }
-      for (const sql of [
-        'CREATE UNIQUE INDEX IF NOT EXISTS idx_sales_checkout ON sales(checkout_key) WHERE checkout_key IS NOT NULL',
-        'CREATE UNIQUE INDEX IF NOT EXISTS idx_cash_open ON cash_registers((1)) WHERE closed_at IS NULL',
-        'CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email ON users(email) WHERE email IS NOT NULL',
-        'CREATE UNIQUE INDEX IF NOT EXISTS idx_category_name ON product_categories(COALESCE(parent_id,0),name COLLATE NOCASE)',
-        'CREATE UNIQUE INDEX IF NOT EXISTS idx_warranties_code ON warranties(warranty_code)',
-        'CREATE UNIQUE INDEX IF NOT EXISTS idx_repair_services_code ON repair_services(code COLLATE NOCASE)'
-      ]) run(sql)
-    })()
-    if (addedCount) console.log(`Schema ensure: added ${addedCount} missing column(s) for legacy database compatibility`)
-  } catch { /* ensure is best-effort; missing pieces surface as normal errors */ }
+  phase('tables', () => { for (const sql of tables) run(sql, 'a CREATE TABLE') })
+  phase('columns', () => { for (const [table, definitions] of Object.entries(addedColumns)) ensureColumns(table, definitions) })
+  phase('money columns', () => {
+    for (const [table, columns] of Object.entries(moneyColumns)) {
+      const newlyAdded = ensureColumns(table, columns.map(column => [column + '_minor', 'INTEGER NOT NULL DEFAULT 0']))
+      for (const minorColumn of newlyAdded) run(`UPDATE ${table} SET ${minorColumn}=CAST(ROUND(${minorColumn.slice(0, -6)}*100) AS INTEGER)`, `${table}.${minorColumn} backfill`)
+      const assignments = columns.map(column => `${column}_minor=CAST(ROUND(NEW.${column}*100) AS INTEGER)`).join(',')
+      run(`CREATE TRIGGER IF NOT EXISTS ${table}_minor_insert AFTER INSERT ON ${table} BEGIN UPDATE ${table} SET ${assignments} WHERE id=NEW.id; END`, `${table} insert trigger`)
+      run(`CREATE TRIGGER IF NOT EXISTS ${table}_minor_update AFTER UPDATE OF ${columns.join(',')} ON ${table} BEGIN UPDATE ${table} SET ${assignments} WHERE id=NEW.id; END`, `${table} update trigger`)
+    }
+  })
+  phase('indexes', () => {
+    for (const sql of [
+      'CREATE UNIQUE INDEX IF NOT EXISTS idx_sales_checkout ON sales(checkout_key) WHERE checkout_key IS NOT NULL',
+      'CREATE UNIQUE INDEX IF NOT EXISTS idx_cash_open ON cash_registers((1)) WHERE closed_at IS NULL',
+      'CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email ON users(email) WHERE email IS NOT NULL',
+      'CREATE UNIQUE INDEX IF NOT EXISTS idx_category_name ON product_categories(COALESCE(parent_id,0),name COLLATE NOCASE)',
+      'CREATE UNIQUE INDEX IF NOT EXISTS idx_warranties_code ON warranties(warranty_code)',
+      'CREATE UNIQUE INDEX IF NOT EXISTS idx_repair_services_code ON repair_services(code COLLATE NOCASE)'
+    ]) run(sql, 'an index')
+  })
+  persist()
+  if (added.length) console.log(`Schema ensure: added ${added.length} missing column(s) for legacy database compatibility: ${added.join(', ')}`)
 }
 
 function migrate(db, backup, existing) {
@@ -461,6 +486,7 @@ function migrate(db, backup, existing) {
   }
   const pending = migrations.filter(([target]) => target > version)
   if (existing) {
+    console.log(`Opening existing database (schema version ${version}, this build latest ${latest})`)
     if (pending.length) backup('before-migration')
     else if (newer) { try { backup('before-newer-version-open') } catch { /* best-effort: no migrations will touch the file */ } }
     repairNullMoney(db)
@@ -483,6 +509,10 @@ function migrate(db, backup, existing) {
       if (rebuild && db.raw.exec('PRAGMA foreign_key_check').length) throw new Error('Inventory migration broke a database relationship')
     })()
   } finally { if (rebuild) db.raw.run('PRAGMA foreign_keys = ON') }
+  // Migrations brought the version number up to date, but a diverged/custom
+  // database can still be missing pieces (or have extras with different
+  // shapes) — make sure this build's columns/tables exist right away.
+  if (existing) ensureSchema(db)
 }
 
 module.exports = { migrate, schemaVersion: migrations.at(-1)[0] }

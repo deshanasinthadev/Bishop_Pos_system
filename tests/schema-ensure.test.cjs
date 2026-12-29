@@ -44,3 +44,30 @@ test('newer-version legacy database gains missing columns and tables', async () 
   assert.equal(raw.exec('SELECT COUNT(*) FROM customers')[0].values[0][0], 1)
   assert.equal(raw.exec('SELECT selling_price_minor FROM products WHERE id=1')[0].values[0][0], 10000)
 })
+
+test('a failing unique index does not stop missing columns being added', async () => {
+  const SQL = await initSqlJs()
+  const raw = new SQL.Database()
+  raw.run(`PRAGMA user_version = 99;
+    CREATE TABLE users (id INTEGER PRIMARY KEY, username TEXT, password_hash TEXT, role TEXT, active INTEGER DEFAULT 1, email TEXT);
+    CREATE TABLE customers (id INTEGER PRIMARY KEY, name TEXT, phone TEXT);
+    CREATE TABLE products (id INTEGER PRIMARY KEY, name TEXT, sku TEXT, buying_price REAL, selling_price REAL, wholesale_price REAL, quantity INTEGER);
+    INSERT INTO users VALUES (1,'a','x','owner',1,'same@shop.lk'), (2,'b','x','cashier',1,'same@shop.lk');
+    INSERT INTO products VALUES (1,'Widget','W-1',10,20,5,2)`)
+  const db = {
+    raw,
+    persist: () => {},
+    transaction: work => () => {
+      raw.run('BEGIN')
+      try { work(); raw.run('COMMIT') } catch (error) { raw.run('ROLLBACK'); throw error }
+    }
+  }
+  // idx_users_email is UNIQUE over the duplicated legacy emails, so creating
+  // it must fail — but warranty_days (needed to save a product) must still
+  // have been added rather than rolled back with the rest.
+  migrate(db, () => {}, true)
+  const productColumns = raw.exec('PRAGMA table_info(products)')[0].values.map(row => row[1])
+  assert.ok(productColumns.includes('warranty_days'), 'warranty_days missing after index failure')
+  assert.ok(productColumns.includes('warranty_type'), 'warranty_type missing after index failure')
+  assert.equal(raw.exec('SELECT COUNT(*) FROM products')[0].values[0][0], 1)
+})
