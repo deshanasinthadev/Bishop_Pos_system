@@ -354,24 +354,105 @@ function repairNullMoney(db) {
   } catch { /* best-effort repair; read-time COALESCE guards cover any leftovers */ }
 }
 
+function ensureSchema(db) {
+  // Databases written by a newer/customized build may be missing columns or
+  // tables that migrations would have added (their version numbering diverged
+  // from this build's). Add anything this build needs — idempotently — rather
+  // than failing later with errors like "table customers has no column named
+  // whatsapp_number". Runs only when no migrations are pending.
+  const run = sql => { try { db.raw.run(sql) } catch { /* tolerated per statement */ } }
+  const columnsOf = table => {
+    try { return new Set(db.raw.exec(`PRAGMA table_info(${table})`)[0]?.values.map(row => row[1]) ?? []) } catch { return new Set() }
+  }
+  const ensureColumns = (table, definitions) => {
+    const existing = columnsOf(table)
+    const added = []
+    for (const [column, definition] of definitions) {
+      if (!existing.has(column)) { run(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`); added.push(column) }
+    }
+    return added
+  }
+  const tables = [
+    'CREATE TABLE IF NOT EXISTS remembered_sessions (token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), expires_at TEXT NOT NULL)',
+    'CREATE TABLE IF NOT EXISTS staff_admins (user_id INTEGER PRIMARY KEY REFERENCES users(id))',
+    'CREATE TABLE IF NOT EXISTS login_protection (id INTEGER PRIMARY KEY CHECK(id=1), failures INTEGER NOT NULL, until_at INTEGER NOT NULL)',
+    'CREATE TABLE IF NOT EXISTS auth_limits (scope TEXT PRIMARY KEY, attempts INTEGER NOT NULL, until_at INTEGER NOT NULL)',
+    'CREATE TABLE IF NOT EXISTS auth_codes (user_id INTEGER NOT NULL REFERENCES users(id), purpose TEXT NOT NULL, email TEXT NOT NULL, code_hash TEXT NOT NULL, expires_at INTEGER NOT NULL, failures INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(user_id, purpose))',
+    'CREATE TABLE IF NOT EXISTS repair_photos (id INTEGER PRIMARY KEY, repair_id INTEGER NOT NULL REFERENCES repairs(id), image TEXT NOT NULL, created_at TEXT NOT NULL)',
+    'CREATE TABLE IF NOT EXISTS repair_events (id INTEGER PRIMARY KEY, repair_id INTEGER NOT NULL REFERENCES repairs(id), status TEXT NOT NULL, description TEXT NOT NULL, user_id INTEGER REFERENCES users(id), created_at TEXT NOT NULL)',
+    "CREATE TABLE IF NOT EXISTS repair_payments (id INTEGER PRIMARY KEY, repair_id INTEGER NOT NULL REFERENCES repairs(id), amount_minor INTEGER NOT NULL, method TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('Advance','Payment','Refund')), request_key TEXT UNIQUE, created_at TEXT NOT NULL)",
+    'CREATE TABLE IF NOT EXISTS cash_registers (id INTEGER PRIMARY KEY, opened_by INTEGER NOT NULL REFERENCES users(id), opening_minor INTEGER NOT NULL, opened_at TEXT NOT NULL, closed_at TEXT, counted_minor INTEGER, expected_minor INTEGER)',
+    'CREATE TABLE IF NOT EXISTS supplier_payments (id INTEGER PRIMARY KEY, purchase_id INTEGER NOT NULL REFERENCES purchases(id), amount_minor INTEGER NOT NULL, method TEXT NOT NULL, created_at TEXT NOT NULL)',
+    'CREATE TABLE IF NOT EXISTS product_categories (id INTEGER PRIMARY KEY, parent_id INTEGER REFERENCES product_categories(id), name TEXT NOT NULL, root_key TEXT UNIQUE, archived INTEGER NOT NULL DEFAULT 0 CHECK(archived IN (0,1)))',
+    'CREATE TABLE IF NOT EXISTS inventory_imports (id INTEGER PRIMARY KEY, created_at TEXT NOT NULL, user_id INTEGER REFERENCES users(id), operator TEXT NOT NULL, mode TEXT NOT NULL, sources TEXT NOT NULL, summary TEXT NOT NULL, backup_name TEXT NOT NULL, rolled_back_at TEXT, rollback_summary TEXT)',
+    'CREATE TABLE IF NOT EXISTS inventory_import_changes (id INTEGER PRIMARY KEY, import_id INTEGER NOT NULL REFERENCES inventory_imports(id), product_id INTEGER NOT NULL REFERENCES products(id), before_data TEXT, after_data TEXT NOT NULL, stock_move_id INTEGER NOT NULL DEFAULT 0, rolled_back INTEGER NOT NULL DEFAULT 0)',
+    'CREATE TABLE IF NOT EXISTS inventory_import_files (import_id INTEGER NOT NULL REFERENCES inventory_imports(id), checksum TEXT NOT NULL, worksheet TEXT NOT NULL, mode TEXT NOT NULL, PRIMARY KEY(import_id,checksum,worksheet))',
+    'CREATE TABLE IF NOT EXISTS warranty_audit_logs (id INTEGER PRIMARY KEY, warranty_id INTEGER NOT NULL REFERENCES warranties(id), user_id INTEGER REFERENCES users(id), action TEXT NOT NULL, details TEXT NOT NULL, created_at TEXT NOT NULL)',
+    "CREATE TABLE IF NOT EXISTS repair_assignments (id INTEGER PRIMARY KEY, repair_id INTEGER NOT NULL REFERENCES repairs(id), technician_name TEXT NOT NULL, center_name TEXT NOT NULL DEFAULT '', phone TEXT NOT NULL DEFAULT '', whatsapp_number TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'Assigned', description TEXT NOT NULL DEFAULT '', expected_date TEXT NOT NULL DEFAULT '', agreed_cost_minor INTEGER NOT NULL DEFAULT 0, include_customer_contact INTEGER NOT NULL DEFAULT 0 CHECK(include_customer_contact IN (0,1)), diagnosis TEXT NOT NULL DEFAULT '', quotation_notes TEXT NOT NULL DEFAULT '', required_parts TEXT NOT NULL DEFAULT '', repair_notes TEXT NOT NULL DEFAULT '', completed_work TEXT NOT NULL DEFAULT '', final_cost_minor INTEGER, assigned_by INTEGER REFERENCES users(id), sent_at TEXT, accepted_at TEXT, completed_at TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)",
+    'CREATE TABLE IF NOT EXISTS repair_assignment_events (id INTEGER PRIMARY KEY, assignment_id INTEGER NOT NULL REFERENCES repair_assignments(id), status TEXT NOT NULL, details TEXT NOT NULL, user_id INTEGER REFERENCES users(id), created_at TEXT NOT NULL)',
+    "CREATE TABLE IF NOT EXISTS whatsapp_shares (id INTEGER PRIMARY KEY, kind TEXT NOT NULL, repair_id INTEGER REFERENCES repairs(id), assignment_id INTEGER REFERENCES repair_assignments(id), sale_id INTEGER REFERENCES sales(id), recipient_name TEXT NOT NULL DEFAULT '', phone_last4 TEXT NOT NULL DEFAULT '', template TEXT NOT NULL DEFAULT '', pdf_path TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'Opened', user_id INTEGER REFERENCES users(id), created_at TEXT NOT NULL)",
+    "CREATE TABLE IF NOT EXISTS repair_services (id INTEGER PRIMARY KEY, code TEXT NOT NULL, name TEXT NOT NULL, category TEXT NOT NULL DEFAULT 'General', standard_price_minor INTEGER NOT NULL DEFAULT 0 CHECK(standard_price_minor>=0), min_price_minor INTEGER NOT NULL DEFAULT 0 CHECK(min_price_minor>=0), max_price_minor INTEGER NOT NULL DEFAULT 0 CHECK(max_price_minor>=0), duration_minutes INTEGER NOT NULL DEFAULT 0 CHECK(duration_minutes>=0), notes TEXT NOT NULL DEFAULT '', active INTEGER NOT NULL DEFAULT 1 CHECK(active IN (0,1)), created_at TEXT NOT NULL, updated_at TEXT NOT NULL)",
+    "CREATE TABLE IF NOT EXISTS price_import_batches (id INTEGER PRIMARY KEY, kind TEXT NOT NULL, source_name TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'Preview', summary_json TEXT NOT NULL DEFAULT '{}', created_by INTEGER REFERENCES users(id), created_at TEXT NOT NULL, applied_at TEXT)",
+    "CREATE TABLE IF NOT EXISTS price_import_preview_rows (id INTEGER PRIMARY KEY, batch_id INTEGER NOT NULL REFERENCES price_import_batches(id), row_no INTEGER NOT NULL, entity_key TEXT NOT NULL DEFAULT '', label TEXT NOT NULL DEFAULT '', action TEXT NOT NULL, status TEXT NOT NULL, errors_json TEXT NOT NULL DEFAULT '[]', old_json TEXT NOT NULL DEFAULT '{}', new_json TEXT NOT NULL DEFAULT '{}', UNIQUE(batch_id,row_no))",
+    "CREATE TABLE IF NOT EXISTS price_change_history (id INTEGER PRIMARY KEY, entity_type TEXT NOT NULL, entity_id INTEGER NOT NULL, entity_label TEXT NOT NULL DEFAULT '', field TEXT NOT NULL, old_minor INTEGER, new_minor INTEGER, batch_id INTEGER REFERENCES price_import_batches(id), user_id INTEGER REFERENCES users(id), details TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL)"
+  ]
+  const addedColumns = {
+    sales: [['checkout_key', 'TEXT']],
+    products: [['image', "TEXT NOT NULL DEFAULT ''"], ['warranty_days', 'INTEGER NOT NULL DEFAULT 0 CHECK(warranty_days>=0)'], ['warranty_type', "TEXT NOT NULL DEFAULT ''"], ['external_id', 'TEXT COLLATE NOCASE'], ['category_id', 'INTEGER REFERENCES product_categories(id)'], ['compatible_models', 'TEXT'], ['accessory_type', 'TEXT'], ['variant', 'TEXT'], ['model_year', 'INTEGER'], ['supplier_id', 'INTEGER REFERENCES suppliers(id)'], ['notes', 'TEXT'], ['source_file', 'TEXT'], ['source_sheet', 'TEXT'], ['source_category', 'TEXT'], ['source_detail', 'TEXT'], ['category_review', 'INTEGER NOT NULL DEFAULT 0 CHECK(category_review IN (0,1))']],
+    repairs: [['physical_condition', "TEXT NOT NULL DEFAULT ''"], ['accessories', "TEXT NOT NULL DEFAULT ''"], ['labour_minor', 'INTEGER NOT NULL DEFAULT 0'], ['warranty_months', 'INTEGER NOT NULL DEFAULT 0'], ['recognized_at', 'TEXT'], ['reported_issues', "TEXT NOT NULL DEFAULT ''"], ['physical_damage', 'INTEGER NOT NULL DEFAULT 0 CHECK(physical_damage IN (0,1))'], ['liquid_damage', 'INTEGER NOT NULL DEFAULT 0 CHECK(liquid_damage IN (0,1))'], ['repair_category', "TEXT NOT NULL DEFAULT ''"], ['priority', "TEXT NOT NULL DEFAULT 'Normal' CHECK(priority IN ('Low','Normal','High','Urgent'))"], ['device_password_enc', "TEXT NOT NULL DEFAULT ''"]],
+    sale_returns: [['restocked', 'INTEGER NOT NULL DEFAULT 1 CHECK(restocked IN (0,1))']],
+    users: [['email', 'TEXT COLLATE NOCASE'], ['pending_email', 'TEXT'], ['pin_hash', 'TEXT'], ['pin_length', 'INTEGER CHECK(pin_length IN (4,6))'], ['auto_lock_minutes', 'INTEGER NOT NULL DEFAULT 15 CHECK(auto_lock_minutes IN (0,1,5,10,15,30,60))']],
+    remembered_sessions: [['device_name', "TEXT NOT NULL DEFAULT ''"], ['created_at', "TEXT NOT NULL DEFAULT ''"], ['last_used_at', "TEXT NOT NULL DEFAULT ''"]],
+    customers: [['whatsapp_number', "TEXT NOT NULL DEFAULT ''"]],
+    sale_items: [['serial_numbers', "TEXT NOT NULL DEFAULT '[]'"], ['warranty_months', 'INTEGER NOT NULL DEFAULT 0 CHECK(warranty_months>=0)'], ['warranty_days', 'INTEGER NOT NULL DEFAULT 0 CHECK(warranty_days>=0)'], ['warranty_type', "TEXT NOT NULL DEFAULT ''"], ['cost_unknown', 'INTEGER NOT NULL DEFAULT 0']],
+    warranties: [['warranty_code', 'TEXT'], ['sale_item_id', 'INTEGER REFERENCES sale_items(id)'], ['serial_number', "TEXT NOT NULL DEFAULT ''"], ['quantity', 'INTEGER NOT NULL DEFAULT 1 CHECK(quantity>0)'], ['brand', "TEXT NOT NULL DEFAULT ''"], ['model', "TEXT NOT NULL DEFAULT ''"], ['duration_months', 'INTEGER NOT NULL DEFAULT 0 CHECK(duration_months>=0)'], ['duration_days', 'INTEGER NOT NULL DEFAULT 0 CHECK(duration_days>=0)'], ['warranty_type', "TEXT NOT NULL DEFAULT ''"], ['warranty_status', "TEXT NOT NULL DEFAULT 'Active'"], ['terms', "TEXT NOT NULL DEFAULT ''"], ['updated_at', 'TEXT']],
+    warranty_claims: [['status', "TEXT NOT NULL DEFAULT 'Open'"], ['updated_at', 'TEXT']],
+    quote_revisions: [['customer_name', "TEXT NOT NULL DEFAULT ''"], ['expires_on', "TEXT NOT NULL DEFAULT ''"], ['estimated_days', 'INTEGER NOT NULL DEFAULT 0 CHECK(estimated_days>=0)'], ['warranty_months', 'INTEGER NOT NULL DEFAULT 0 CHECK(warranty_months>=0)']],
+    repair_photos: [['category', "TEXT NOT NULL DEFAULT 'Received Condition'"], ['description', "TEXT NOT NULL DEFAULT ''"], ['updated_at', 'TEXT']],
+    repair_parts: [['cost_unknown', 'INTEGER NOT NULL DEFAULT 0']],
+    stock_movements: [['quantity_before', 'INTEGER'], ['quantity_after', 'INTEGER']],
+    purchases: [['paid_minor', 'INTEGER']]
+  }
+  try {
+    db.transaction(() => {
+      for (const sql of tables) run(sql)
+      for (const [table, definitions] of Object.entries(addedColumns)) ensureColumns(table, definitions)
+      for (const [table, columns] of Object.entries(moneyColumns)) {
+        const added = ensureColumns(table, columns.map(column => [column + '_minor', 'INTEGER NOT NULL DEFAULT 0']))
+        for (const minorColumn of added) run(`UPDATE ${table} SET ${minorColumn}=CAST(ROUND(${minorColumn.slice(0, -6)}*100) AS INTEGER)`)
+        const assignments = columns.map(column => `${column}_minor=CAST(ROUND(NEW.${column}*100) AS INTEGER)`).join(',')
+        run(`CREATE TRIGGER IF NOT EXISTS ${table}_minor_insert AFTER INSERT ON ${table} BEGIN UPDATE ${table} SET ${assignments} WHERE id=NEW.id; END`)
+        run(`CREATE TRIGGER IF NOT EXISTS ${table}_minor_update AFTER UPDATE OF ${columns.join(',')} ON ${table} BEGIN UPDATE ${table} SET ${assignments} WHERE id=NEW.id; END`)
+      }
+      for (const sql of [
+        'CREATE UNIQUE INDEX IF NOT EXISTS idx_sales_checkout ON sales(checkout_key) WHERE checkout_key IS NOT NULL',
+        'CREATE UNIQUE INDEX IF NOT EXISTS idx_cash_open ON cash_registers((1)) WHERE closed_at IS NULL',
+        'CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email ON users(email) WHERE email IS NOT NULL',
+        'CREATE UNIQUE INDEX IF NOT EXISTS idx_category_name ON product_categories(COALESCE(parent_id,0),name COLLATE NOCASE)',
+        'CREATE UNIQUE INDEX IF NOT EXISTS idx_warranties_code ON warranties(warranty_code)',
+        'CREATE UNIQUE INDEX IF NOT EXISTS idx_repair_services_code ON repair_services(code COLLATE NOCASE)'
+      ]) run(sql)
+    })()
+  } catch { /* ensure is best-effort; missing pieces surface as normal errors */ }
+}
+
 function migrate(db, backup, existing) {
   const version = db.raw.exec('PRAGMA user_version')[0].values[0][0]
-  if (version > migrations.at(-1)[0]) {
+  const latest = migrations.at(-1)[0]
+  const newer = version > latest
+  if (newer) {
     // Database written by a newer (e.g. locally customized) build. Refusing to
     // start would leave the shop with no working app at all, so back the file
-    // up first, apply the NULL repair, and continue without running migrations.
-    // Columns/tables added by the newer build are simply ignored.
-    console.warn(`Database schema version ${version} is newer than this build (${migrations.at(-1)[0]}); opening it without migrations after a backup.`)
-    if (existing) {
-      try { backup('before-newer-version-open') } catch { /* best-effort: no migrations will touch the file */ }
-      repairNullMoney(db)
-    }
-    return
+    // up first, repair NULLs, ensure the columns/tables this build needs, and
+    // continue without running migrations.
+    console.warn(`Database schema version ${version} is newer than this build (${latest}); opening it without migrations after a backup.`)
   }
   const pending = migrations.filter(([target]) => target > version)
   if (existing) {
     if (pending.length) backup('before-migration')
+    else if (newer) { try { backup('before-newer-version-open') } catch { /* best-effort: no migrations will touch the file */ } }
     repairNullMoney(db)
+    if (!pending.length) ensureSchema(db)
   }
   if (!pending.length) return
   const rebuild = pending.some(([target]) => target === 6)

@@ -1010,13 +1010,13 @@ function RecordDialog({ dialog, onClose, onSave, customers, products, suppliers,
           const name = String(values.newCustomerName || '').trim()
           if (!name) throw new Error('Enter the new customer name')
           const phone = String(values.newCustomerPhone || '').trim()
-          await window.bishop.saveCustomer({ name, phone, whatsappNumber: String(values.newCustomerWhatsapp || phone).trim(), address: String(values.newCustomerAddress || '').trim(), email: '' })
+          await window.bishop.saveCustomer({ name, phone, whatsappNumber: phone, address: '', email: '' })
           const fresh = await window.bishop.listCustomers({ search: '' })
           const created = fresh.find(row => row.name === name && String(row.phone || '') === phone) || fresh.find(row => row.name === name)
           if (!created) throw new Error('The new customer was saved but could not be found — please select them and retry')
           values.customerId = created.id
         }
-        delete values.newCustomerName; delete values.newCustomerPhone; delete values.newCustomerWhatsapp; delete values.newCustomerAddress
+        delete values.newCustomerName; delete values.newCustomerPhone
       }
       void onSave(kind, values)
     } catch (reason) { setIssue(messageOf(reason)) }
@@ -1104,8 +1104,6 @@ function RecordDialog({ dialog, onClose, onSave, customers, products, suppliers,
             {customerSel === 'new' && <>
               <FormField label="New customer name" name="newCustomerName" required value="" />
               <FormField label="New customer phone" name="newCustomerPhone" type="tel" value="" />
-              <FormField label="WhatsApp number" name="newCustomerWhatsapp" type="tel" value="" />
-              <FormField label="Address" name="newCustomerAddress" value="" />
             </>}
             <Select label="Device type" name="deviceType" defaultValue={String(item?.device_type || 'Laptop')}
               options={item?.device_type && !devices.includes(String(item.device_type)) ? [String(item.device_type),...devices] : devices} />
