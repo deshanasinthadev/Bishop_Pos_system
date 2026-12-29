@@ -345,8 +345,8 @@ function App() {
       let printNote = ''
       if (hardware.autoPrintReceipt === '1') {
         try {
-          await window.bishop.request('documents:output', { kind: 'invoice', id: result.id, mode: 'thermal', silentPrint: true })
-          printNote = ' · receipt printed'
+          const printed = await window.bishop.request('documents:output', { kind: 'invoice', id: result.id, mode: 'thermal', silentPrint: true })
+          printNote = printed ? ' · receipt printed' : ' · receipt did not print — reprint from the invoice any time'
         } catch (printError) {
           printNote = ' · receipt did not print (' + messageOf(printError) + ') — reprint from the invoice any time'
         }

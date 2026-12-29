@@ -648,7 +648,8 @@ export function HardwarePage({ role }: { role: Role }) {
     setDisplayStatus(await window.bishop.request('customerDisplay:status'))
   })
   const testPrint = () => void perform(async () => {
-    await window.bishop.request('documents:output', { kind: 'test-receipt', mode: 'thermal', silentPrint: true })
+    const printed = await window.bishop.request('documents:output', { kind: 'test-receipt', mode: 'thermal', silentPrint: true })
+    if (!printed) throw new Error('The test receipt did not print — check the thermal printer is switched on, connected and selected in Hardware Settings, then try again')
     setNotice('Test receipt sent to the printer')
   })
   const toggleDisplayWindow = (open: boolean) => void perform(async () => {

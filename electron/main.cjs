@@ -321,7 +321,7 @@ function createSale(sale, quotedPrices = false) {
       let cost = 0
       const cart = sale.items.map(item => {
         const qty = Math.floor(number(item.quantity, 'quantity', 1))
-        const product = one('SELECT id,name,brand,model,selling_price,buying_price,quantity,warranty_months,warranty_days,warranty_type FROM products WHERE id=? AND archived=0', number(item.productId, 'product id', 1))
+        const product = one('SELECT id,name,brand,model,COALESCE(selling_price,0) AS selling_price,COALESCE(buying_price,0) AS buying_price,COALESCE(quantity,0) AS quantity,warranty_months,warranty_days,warranty_type FROM products WHERE id=? AND archived=0', number(item.productId, 'product id', 1))
         if (!product) throw new Error('A selected product is no longer available')
         ordered.set(product.id, (ordered.get(product.id) || 0) + qty)
         if (ordered.get(product.id) > availableStock(product.id)) throw new Error(`Insufficient stock for ${product.name}`)
@@ -352,7 +352,7 @@ function createSale(sale, quotedPrices = false) {
       for (const item of cart) {
         db.prepare('UPDATE products SET quantity=quantity-?,updated_at=? WHERE id=?').run(item.qty, now(), item.product.id)
         const itemResult = db.prepare(`INSERT INTO sale_items(sale_id,product_id,name,quantity,unit_price,unit_cost,discount,serial_numbers,warranty_months,warranty_days,warranty_type)
-          VALUES (?,?,?,?,?,?,?,?,?,?,?)`).run(saleId, item.product.id, item.product.name, item.qty, item.price/100, item.product.buying_price, item.lineDiscount/100,
+          VALUES (?,?,?,?,?,?,?,?,?,?,?)`).run(saleId, item.product.id, item.product.name, item.qty, item.price/100, (item.product.buying_price ?? 0), item.lineDiscount/100,
           JSON.stringify(item.warranty.serials), item.warranty.months, item.warranty.days, item.warranty.type)
         const saleItemId = Number(itemResult.lastInsertRowid)
         if (item.warranty.months > 0 || item.warranty.days > 0) {
