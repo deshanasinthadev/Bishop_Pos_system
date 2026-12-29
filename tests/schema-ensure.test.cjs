@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict')
 const { test } = require('node:test')
 const initSqlJs = require('sql.js')
-const { migrate } = require('../electron/schema.cjs')
+const { migrate, lastEnsureAdded } = require('../electron/schema.cjs')
 
 test('newer-version legacy database gains missing columns and tables', async () => {
   const SQL = await initSqlJs()
@@ -28,6 +28,8 @@ test('newer-version legacy database gains missing columns and tables', async () 
   assert.ok(columns('users').includes('pin_hash'))
   assert.ok(columns('products').includes('buying_price_minor'))
   assert.ok(columns('products').includes('category_id'))
+  assert.ok(lastEnsureAdded().includes('products.warranty_days'))
+  assert.ok(lastEnsureAdded().includes('customers.whatsapp_number'))
   const tables = raw.exec("SELECT name FROM sqlite_master WHERE type='table'")[0].values.flat()
   for (const expected of ['repair_assignments', 'whatsapp_shares', 'price_import_batches', 'product_categories', 'auth_limits', 'remembered_sessions']) {
     assert.ok(tables.includes(expected), `missing table ${expected}`)
@@ -70,4 +72,43 @@ test('a failing unique index does not stop missing columns being added', async (
   assert.ok(productColumns.includes('warranty_days'), 'warranty_days missing after index failure')
   assert.ok(productColumns.includes('warranty_type'), 'warranty_type missing after index failure')
   assert.equal(raw.exec('SELECT COUNT(*) FROM products')[0].values[0][0], 1)
+})
+
+test('check-database.cjs repairs a legacy database file standalone', async () => {
+  const fs = require('node:fs')
+  const os = require('node:os')
+  const path = require('node:path')
+  const { execFileSync } = require('node:child_process')
+  const SQL = await initSqlJs()
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bishop-check-'))
+  const file = path.join(dir, 'bishop-pos.sqlite')
+  const seed = new SQL.Database()
+  seed.run(`PRAGMA user_version = 99;
+    CREATE TABLE users (id INTEGER PRIMARY KEY, username TEXT, password_hash TEXT, role TEXT, active INTEGER DEFAULT 1);
+    CREATE TABLE customers (id INTEGER PRIMARY KEY, name TEXT, phone TEXT);
+    CREATE TABLE products (id INTEGER PRIMARY KEY, name TEXT, sku TEXT, buying_price REAL, selling_price REAL, wholesale_price REAL, quantity INTEGER);
+    CREATE TABLE warranties (id INTEGER PRIMARY KEY, kind TEXT NOT NULL, starts_on TEXT NOT NULL, ends_on TEXT NOT NULL, description TEXT NOT NULL, created_at TEXT NOT NULL);
+    CREATE TABLE sales (id INTEGER PRIMARY KEY, subtotal REAL, discount REAL, service_charge REAL, total REAL, paid REAL);
+    CREATE TABLE sale_items (id INTEGER PRIMARY KEY, unit_price REAL, unit_cost REAL, discount REAL);
+    CREATE TABLE payments (id INTEGER PRIMARY KEY, amount REAL);
+    CREATE TABLE repairs (id INTEGER PRIMARY KEY, estimated_cost REAL, final_cost REAL);
+    CREATE TABLE expenses (id INTEGER PRIMARY KEY, amount REAL);
+    CREATE TABLE purchases (id INTEGER PRIMARY KEY, total REAL);
+    CREATE TABLE purchase_items (id INTEGER PRIMARY KEY, unit_cost REAL);
+    INSERT INTO users VALUES (1,'owner','x','owner',1);
+    INSERT INTO products VALUES (1,'Widget','W-1',10,25,5,4)`)
+  fs.writeFileSync(file, Buffer.from(seed.export()))
+  seed.close()
+  const output = execFileSync(process.execPath, [path.join(__dirname, '..', 'check-database.cjs'), file], { encoding: 'utf8' })
+  assert.match(output, /DATABASE FIXED/)
+  assert.match(output, /MISSING before repair/)
+  const fixed = new SQL.Database(fs.readFileSync(file))
+  const productColumns = fixed.exec('PRAGMA table_info(products)')[0].values.map(row => row[1])
+  const warrantyColumns = fixed.exec('PRAGMA table_info(warranties)')[0].values.map(row => row[1])
+  assert.ok(productColumns.includes('warranty_days'))
+  assert.ok(warrantyColumns.includes('warranty_status'))
+  assert.equal(fixed.exec('SELECT COUNT(*) FROM products')[0].values[0][0], 1)
+  fixed.close()
+  // A timestamped backup of the pre-repair file must have been left behind.
+  assert.ok(fs.readdirSync(dir).some(name => name.includes('.before-check-')))
 })

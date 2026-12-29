@@ -354,6 +354,8 @@ function repairNullMoney(db) {
   } catch { /* best-effort repair; read-time COALESCE guards cover any leftovers */ }
 }
 
+let ensureAddedColumns = []
+
 function ensureSchema(db) {
   // Databases written by a newer/customized build may be missing columns or
   // tables that migrations would have added (their version numbering diverged
@@ -470,6 +472,7 @@ function ensureSchema(db) {
     ]) run(sql, 'an index')
   })
   persist()
+  ensureAddedColumns = added
   if (added.length) console.log(`Schema ensure: added ${added.length} missing column(s) for legacy database compatibility: ${added.join(', ')}`)
 }
 
@@ -515,4 +518,4 @@ function migrate(db, backup, existing) {
   if (existing) ensureSchema(db)
 }
 
-module.exports = { migrate, schemaVersion: migrations.at(-1)[0] }
+module.exports = { migrate, schemaVersion: migrations.at(-1)[0], lastEnsureAdded: () => ensureAddedColumns }

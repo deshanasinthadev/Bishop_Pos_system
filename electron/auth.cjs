@@ -3,6 +3,7 @@ const path = require('node:path')
 const os = require('node:os')
 const crypto = require('node:crypto')
 const { atomicWrite } = require('./platform.cjs')
+const { schemaVersion, lastEnsureAdded } = require('./schema.cjs')
 const { createAuthMailer } = require('./auth-mail.cjs')
 
 const staff = ['owner', 'admin', 'cashier', 'technician']
@@ -243,7 +244,8 @@ function createAuth({ app, safeStorage, getDb, getUser, setUser, audit, now, onL
   function registerAuth(register) {
     register('auth:status', [], () => ({
       needsSetup: !one('SELECT id FROM users LIMIT 1'), user: getUser(), challenge: getUser() ? null : challenge(),
-      version: app.getVersion?.() || '1.0.0', rememberAvailable: secureStorage(), emailAvailable: Boolean(mail && secureStorage()),
+      version: app.getVersion?.() || '1.0.0', schemaVersion, dbColumnsAdded: lastEnsureAdded().length,
+      rememberAvailable: secureStorage(), emailAvailable: Boolean(mail && secureStorage()),
       pinLoginAvailable: Boolean(secureStorage() && one('SELECT id FROM users WHERE active=1 AND pin_hash IS NOT NULL'))
     }))
     register('auth:login', [], ({ username, password, remember }) => {

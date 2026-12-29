@@ -37,8 +37,8 @@ const input = (form: HTMLFormElement, name: string) => new FormData(form).get(na
 
 function App() {
   const [user, setUser] = useState<User | null>(null)
-  const [authConfig, setAuthConfig] = useState<Pick<AuthStatus, 'needsSetup' | 'version' | 'rememberAvailable' | 'emailAvailable' | 'pinLoginAvailable'>>({
-    needsSetup: false, version: '', rememberAvailable: false, emailAvailable: false, pinLoginAvailable: false
+  const [authConfig, setAuthConfig] = useState<Pick<AuthStatus, 'needsSetup' | 'version' | 'schemaVersion' | 'dbColumnsAdded' | 'rememberAvailable' | 'emailAvailable' | 'pinLoginAvailable'>>({
+    needsSetup: false, version: '', schemaVersion: 0, dbColumnsAdded: 0, rememberAvailable: false, emailAvailable: false, pinLoginAvailable: false
   })
   const [challenge, setChallenge] = useState<SignInChallenge | null>(null)
   const [booting, setBooting] = useState(true)
@@ -391,6 +391,7 @@ function App() {
         </div>
         <div className="sidebar-bottom">
           <div className="offline-indicator"><span className="online-dot" />{!collapsed && 'Local database ready'}</div>
+          {!collapsed && Boolean(authConfig.schemaVersion) && <div className="build-stamp">App v{authConfig.version || '…'} · Database schema v{authConfig.schemaVersion}{Boolean(authConfig.dbColumnsAdded) && ` · database repaired (+${authConfig.dbColumnsAdded} columns)`}</div>}
           <button className="user-card" title="Account settings" onClick={() => setAccountMode('settings')}>
             <div className="avatar">{user.name.slice(0, 1).toUpperCase()}</div>
             {!collapsed && <div className="user-meta"><strong>{user.name}</strong><small>{user.role}</small></div>}

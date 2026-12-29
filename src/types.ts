@@ -92,6 +92,8 @@ export interface AuthStatus {
   user: User | null
   challenge: SignInChallenge | null
   version: string
+  schemaVersion?: number
+  dbColumnsAdded?: number
   rememberAvailable: boolean
   emailAvailable: boolean
   pinLoginAvailable: boolean
