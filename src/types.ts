@@ -14,8 +14,21 @@ export interface Quote {
 }
 export interface SaleDetail extends Sale {
   netTotal: number; netPaid: number; subtotal: number; discount: number; service_charge: number
-  items: { id: number; name: string; quantity: number; unit_price: number; discount: number; returned: number }[]
-  payments: Row[]; returns: Row[]
+  phone?: string; whatsapp_number?: string
+  items: { id: number; product_id?: number; name: string; quantity: number; unit_price: number; discount: number; returned: number;
+    brand?: string; model?: string; sku?: string; serial_numbers?: string[]; serialNumbers?: string[] }[]
+  payments: Row[]; returns: Row[]; warranties?: Row[]
+}
+export interface WarrantyRecord extends Row {
+  id: number; warranty_code?: string; kind: string; description: string; serial_number?: string; quantity?: number
+  brand?: string; model?: string; product?: string; customer?: string; phone?: string; invoice_no?: string; job_no?: string
+  starts_on: string; ends_on: string; duration_months?: number; duration_days?: number; warranty_type?: string
+  warranty_status?: string; status?: string; terms?: string
+}
+export interface CustomerProfile {
+  customer: Customer & { spending: number }
+  summary: { purchases: number; totalSpending: number; totalPaid: number; outstanding: number; activeWarranties: number; expiredWarranties: number; serviceWarranties: number; repairs: number }
+  invoices: SaleDetail[]; items: Row[]; warranties: WarrantyRecord[]; repairs: Row[]; payments: Row[]; repairPayments: Row[]
 }
 export interface RepairDetail extends Repair {
   parts: Row[]; checklist: string[]; quality: (Row & { results: Record<string, string> })[]
@@ -74,6 +87,8 @@ export interface Product {
   quantity: number
   min_quantity: number
   warranty_months: number
+  warranty_days: number
+  warranty_type: string
   location: string
   updated_at: string
 }
@@ -82,6 +97,7 @@ export interface Customer {
   id: number
   name: string
   phone: string
+  whatsapp_number?: string
   email: string
   address: string
   notes: string
@@ -149,6 +165,9 @@ export interface Summary {
   owing: { id: number; invoice_no: string; kind: string; customer: string; balance: number }[]
   repairStatuses: { status: string; count: number }[]
   bestSellers: { id: number; name: string; units: number }[]
+  warranties?: { total: number; active: number; expiringSoon: number; expired: number; underService: number; claims: number; noWarranty: number }
+  expiringWarranties?: Row[]
+  recentWarrantyClaims?: Row[]
 }
 
 export interface BishopApi {
@@ -179,9 +198,10 @@ export interface BishopApi {
     heldId?: number | null
     discount: number
     serviceCharge: number
-    items: { productId: number; quantity: number; discount: number }[]
+    items: { productId: number; quantity: number; discount: number; serialNumbers?: string[];
+      warrantyMonths?: number; warrantyDays?: number; warrantyType?: string; warrantyTerms?: string }[]
     payments: { method: string; amount: number }[]
-  }): Promise<{ id: number; invoiceNo: string; total: number; paid: number; balance: number }>
+  }): Promise<{ id: number; invoiceNo: string; total: number; paid: number; balance: number; warrantiesCreated?: number; warrantyCodes?: string[] }>
   listCredits(): Promise<Record<string, unknown>[]>
   receiveCredit(payload: { saleId: number; method: string; amount: number }): Promise<number>
   listRepairs(payload: { search: string }): Promise<Repair[]>

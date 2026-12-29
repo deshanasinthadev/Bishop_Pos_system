@@ -211,6 +211,57 @@ const migrations = [
       code_hash TEXT NOT NULL, expires_at INTEGER NOT NULL, failures INTEGER NOT NULL DEFAULT 0,
       PRIMARY KEY(user_id, purpose)
     );
+  `],
+  [8, `
+    ALTER TABLE products ADD COLUMN warranty_days INTEGER NOT NULL DEFAULT 0 CHECK(warranty_days>=0);
+    ALTER TABLE products ADD COLUMN warranty_type TEXT NOT NULL DEFAULT '';
+    ALTER TABLE customers ADD COLUMN whatsapp_number TEXT NOT NULL DEFAULT '';
+    ALTER TABLE sale_items ADD COLUMN serial_numbers TEXT NOT NULL DEFAULT '[]';
+    ALTER TABLE sale_items ADD COLUMN warranty_months INTEGER NOT NULL DEFAULT 0 CHECK(warranty_months>=0);
+    ALTER TABLE sale_items ADD COLUMN warranty_days INTEGER NOT NULL DEFAULT 0 CHECK(warranty_days>=0);
+    ALTER TABLE sale_items ADD COLUMN warranty_type TEXT NOT NULL DEFAULT '';
+    ALTER TABLE warranties ADD COLUMN warranty_code TEXT;
+    ALTER TABLE warranties ADD COLUMN sale_item_id INTEGER REFERENCES sale_items(id);
+    ALTER TABLE warranties ADD COLUMN serial_number TEXT NOT NULL DEFAULT '';
+    ALTER TABLE warranties ADD COLUMN quantity INTEGER NOT NULL DEFAULT 1 CHECK(quantity>0);
+    ALTER TABLE warranties ADD COLUMN brand TEXT NOT NULL DEFAULT '';
+    ALTER TABLE warranties ADD COLUMN model TEXT NOT NULL DEFAULT '';
+    ALTER TABLE warranties ADD COLUMN duration_months INTEGER NOT NULL DEFAULT 0 CHECK(duration_months>=0);
+    ALTER TABLE warranties ADD COLUMN duration_days INTEGER NOT NULL DEFAULT 0 CHECK(duration_days>=0);
+    ALTER TABLE warranties ADD COLUMN warranty_type TEXT NOT NULL DEFAULT '';
+    ALTER TABLE warranties ADD COLUMN warranty_status TEXT NOT NULL DEFAULT 'Active';
+    ALTER TABLE warranties ADD COLUMN terms TEXT NOT NULL DEFAULT '';
+    ALTER TABLE warranties ADD COLUMN updated_at TEXT;
+    ALTER TABLE warranty_claims ADD COLUMN status TEXT NOT NULL DEFAULT 'Open';
+    ALTER TABLE warranty_claims ADD COLUMN updated_at TEXT;
+    CREATE TABLE warranty_audit_logs (
+      id INTEGER PRIMARY KEY, warranty_id INTEGER NOT NULL REFERENCES warranties(id), user_id INTEGER REFERENCES users(id),
+      action TEXT NOT NULL, details TEXT NOT NULL, created_at TEXT NOT NULL
+    );
+    UPDATE warranties SET
+      warranty_code='WAR-'||printf('%06d',id),
+      brand=COALESCE((SELECT brand FROM products WHERE id=warranties.product_id),''),
+      model=COALESCE((SELECT model FROM products WHERE id=warranties.product_id),''),
+      duration_months=COALESCE((SELECT warranty_months FROM products WHERE id=warranties.product_id),
+        (SELECT warranty_months FROM repairs WHERE id=warranties.repair_id),0),
+      duration_days=COALESCE((SELECT warranty_days FROM products WHERE id=warranties.product_id),0),
+      warranty_type=CASE WHEN kind='Repair' THEN 'Repair Workmanship'
+        ELSE COALESCE(NULLIF((SELECT warranty_type FROM products WHERE id=warranties.product_id),''),'Shop Warranty') END,
+      warranty_status=CASE WHEN ends_on<date('now','+5 hours','+30 minutes') THEN 'Expired' ELSE 'Active' END,
+      terms='Covers manufacturing defects under normal use. Physical damage, liquid damage, misuse, unauthorized opening or repair, and consumable wear are excluded. Please retain this invoice for every warranty claim.',
+      updated_at=created_at;
+    UPDATE warranty_claims SET updated_at=created_at;
+    CREATE UNIQUE INDEX idx_warranties_code ON warranties(warranty_code);
+    CREATE INDEX idx_warranties_customer ON warranties(customer_id,id);
+    CREATE INDEX idx_warranties_product ON warranties(product_id,id);
+    CREATE INDEX idx_warranties_sale ON warranties(sale_id,id);
+    CREATE INDEX idx_warranties_sale_item ON warranties(sale_item_id);
+    CREATE INDEX idx_warranties_serial ON warranties(serial_number COLLATE NOCASE);
+    CREATE INDEX idx_warranties_expiry ON warranties(ends_on,warranty_status);
+    CREATE INDEX idx_warranty_claims_warranty ON warranty_claims(warranty_id,id);
+    CREATE INDEX idx_warranty_audit_warranty ON warranty_audit_logs(warranty_id,id);
+    CREATE INDEX idx_customers_phone_digits ON customers(phone);
+    CREATE INDEX idx_customers_whatsapp ON customers(whatsapp_number);
   `]
 ]
 

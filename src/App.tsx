@@ -6,10 +6,10 @@ import {
   Menu, Monitor, Package, Plus, Search, Settings, ShieldCheck, ShoppingBag, BriefcaseBusiness,
   ShoppingCart, Smartphone, Store, Truck, Users, Wrench, X, Zap
 } from 'lucide-react'
-import type { AccountSecurity, AuthStatus, Customer, FeaturePage, Product, Repair, Role, Sale, SearchHit, SignInChallenge, Summary, User } from './types'
+import type { AccountSecurity, AuthStatus, Customer, CustomerProfile, FeaturePage, Product, Repair, Role, Sale, SearchHit, SignInChallenge, Summary, User } from './types'
 import { AuthScreen } from './Auth'
 import { AccountSettings, VerifyPassword, type AccountMode } from './AccountSecurity'
-import { ActivityPage, Assistant, BackupPage, CashRegisterPage, InvoiceDialog, QuotesPage, RestockPage, SearchDialog, WarrantiesPage } from './Business'
+import { ActivityPage, Assistant, BackupPage, CashRegisterPage, CustomerProfileDialog, InvoiceDialog, QuotesPage, RestockPage, SearchDialog, WarrantiesPage } from './Business'
 import { DiagnosticsPage, RepairBoard, RepairWorkspace } from './Service'
 import { devices, methods, repairStatuses } from './repair-options'
 import { Badge, Field, InlineError, Modal, Output, Save, Select, Table } from './ui'
@@ -18,7 +18,8 @@ import Dashboard from './Dashboard'
 
 type PageId = 'dashboard' | 'pos' | 'sales' | 'computer' | 'mobile' | 'other' | 'purchases' | 'repairs' | 'customers' | 'suppliers' | 'credits' | 'expenses' | 'reports' | 'staff' | 'settings' | 'backup' | FeaturePage
 type RecordValue = Record<string, unknown>
-type CartLine = { product: Product; quantity: number; discount: number }
+type CartLine = { product: Product; quantity: number; discount: number; serialNumbers?: string[];
+  warrantyMonths?: number; warrantyDays?: number; warrantyType?: string; warrantyTerms?: string }
 type NavItem = { id: PageId; label: string; icon: typeof LayoutDashboard; roles?: Role[] }
 
 const navigation: { heading: string; items: NavItem[] }[] = [
@@ -53,6 +54,7 @@ function App() {
   const [dialog, setDialog] = useState<{ kind: string; item?: RecordValue } | null>(null)
   const [globalOpen, setGlobalOpen] = useState(false)
   const [invoiceId, setInvoiceId] = useState<number | null>(null)
+  const [profileCustomer, setProfileCustomer] = useState<Customer | null>(null)
   const [repairId, setRepairId] = useState<number | null>(null)
   const [quoteStart, setQuoteStart] = useState<Repair | true | null>(null)
   const [accountMode, setAccountMode] = useState<AccountMode | null>(null)
@@ -106,7 +108,7 @@ function App() {
     setUser(null); setPage('dashboard'); setSearch(''); setSummary(null); setCart([]); setCustomerId('')
     setChallenge(null); setError(''); setNotice(''); setVerifyPassword(false)
     setPaymentAmount(''); setInvoiceDiscount(0); setServiceCharge(0); setHeldId(null); setPaymentMethod('Cash')
-    setDialog(null); setRepairId(null); setInvoiceId(null); setGlobalOpen(false); setAccountMode(null); setQuoteStart(null)
+    setDialog(null); setRepairId(null); setInvoiceId(null); setProfileCustomer(null); setGlobalOpen(false); setAccountMode(null); setQuoteStart(null)
     setProducts([]); setCustomers([]); setSales([]); setRepairs([]); setSuppliers([]); setPurchases([]); setCredits([])
     setStaff([]); setExpenses([]); setReport({}); setSettings({}); setSettingsDirty(false); checkoutKey.current = ''
   }, [])
@@ -271,9 +273,13 @@ function App() {
     if (product.quantity < 1) return
     setCart(current => {
       const match = current.find(line => line.product.id === product.id)
-      if (match) return current.map(line => line.product.id === product.id
-        ? { ...line, quantity: Math.min(product.quantity, line.quantity + 1) } : line)
-      return [...current, { product, quantity: 1, discount: 0 }]
+      if (match) return current.map(line => {
+        if (line.product.id !== product.id) return line
+        const quantity = Math.min(product.quantity, line.quantity + 1)
+        return { ...line, quantity, serialNumbers: Array.from({ length: quantity }, (_, index) => line.serialNumbers?.[index] || '') }
+      })
+      return [...current, { product, quantity: 1, discount: 0, serialNumbers: [''],
+        warrantyMonths: product.warranty_months || 0, warrantyDays: product.warranty_days || 0, warrantyType: product.warranty_type || '' }]
     })
   }
 
@@ -293,12 +299,16 @@ function App() {
         customerId: customerId ? Number(customerId) : null,
         checkoutKey: checkoutKey.current, heldId,
         discount: Number(invoiceDiscount), serviceCharge: Number(serviceCharge),
-        items: cart.map(line => ({ productId: line.product.id, quantity: line.quantity, discount: line.discount })),
+        items: cart.map(line => ({ productId: line.product.id, quantity: line.quantity, discount: line.discount,
+          serialNumbers: (line.serialNumbers || []).map(serial => serial.trim()),
+          warrantyMonths: line.warrantyMonths ?? line.product.warranty_months ?? 0,
+          warrantyDays: line.warrantyDays ?? line.product.warranty_days ?? 0,
+          warrantyType: line.warrantyType ?? line.product.warranty_type ?? '', warrantyTerms: line.warrantyTerms || '' })),
         payments: selectedPayments
       })
       clearCart()
       setInvoiceId(result.id)
-      notify(`Sale ${result.invoiceNo} saved · balance ${money(result.balance)}`)
+      notify(`Sale ${result.invoiceNo} saved · balance ${money(result.balance)}${result.warrantiesCreated ? ` · ${result.warrantiesCreated} warranty record${result.warrantiesCreated === 1 ? '' : 's'} created` : ''}`)
     }, '')
   }
 
@@ -366,12 +376,15 @@ function App() {
             if (name === 'product') { navigate('computer'); setDialog({ kind: 'product' }) }
             if (name === 'expense') { navigate('expenses'); setDialog({ kind: 'expense' }) }
             if (name === 'quote') { navigate('quotes'); setQuoteStart(true) }
+            if (name === 'warranties') navigate('warranties')
           }} onInvoice={id => { navigate('sales'); setInvoiceId(id) }} onRepair={id => { navigate('repairs'); setRepairId(id) }} />}
           {page === 'pos' && <PointOfSale products={products} customers={customers} cart={cart} setCart={setCart} addToCart={addToCart}
             customerId={customerId} setCustomerId={setCustomerId} discount={invoiceDiscount} setDiscount={setInvoiceDiscount}
             serviceCharge={serviceCharge} setServiceCharge={setServiceCharge} paymentMethod={paymentMethod} setPaymentMethod={setPaymentMethod}
             paymentAmount={paymentAmount} setPaymentAmount={setPaymentAmount} subtotal={cartTotal} total={grandTotal} busy={submitting} onComplete={completeSale}
-            onHold={async label => { await window.bishop.request('sales:hold', { id: heldId, label, payload: { cart: cart.map(line => ({ id: line.product.id, quantity: line.quantity, discount: line.discount })), customerId, discount: invoiceDiscount, serviceCharge } }); clearCart(); notify('Sale held') }}
+            onCustomersChanged={refresh}
+            onHold={async label => { await window.bishop.request('sales:hold', { id: heldId, label, payload: { cart: cart.map(line => ({ id: line.product.id, quantity: line.quantity, discount: line.discount,
+              serialNumbers: line.serialNumbers || [], warrantyMonths: line.warrantyMonths, warrantyDays: line.warrantyDays, warrantyType: line.warrantyType, warrantyTerms: line.warrantyTerms })), customerId, discount: invoiceDiscount, serviceCharge } }); clearCart(); notify('Sale held') }}
             onResume={async id => {
               if ((cart.length || serviceCharge) && !window.confirm('Replace the current sale with the held bill?')) return
               const held = await window.bishop.request<{ cart: CartLine[]; customerId: number | null; discount: number; serviceCharge: number }>('sales:resume', { id })
@@ -384,7 +397,7 @@ function App() {
             onAdjust={item => setDialog({ kind: 'adjust', item: item as unknown as RecordValue })} onBarcode={item => setDialog({ kind: 'barcode', item: item as unknown as RecordValue })}
             onArchive={item => { if (window.confirm(`Archive ${item.name}? Historical sales remain unchanged.`)) void action(() => window.bishop.archiveProduct({ id: item.id }), 'Product archived') }}
             onMovements={item => setDialog({ kind: 'movements', item: item as unknown as RecordValue })} />}
-          {page === 'customers' && <CustomersPage customers={customers} role={user.role} search={search} onSearch={setSearch} onAdd={() => setDialog({ kind: 'customer' })} onEdit={item => setDialog({ kind: 'customer', item: item as unknown as RecordValue })} />}
+          {page === 'customers' && <CustomersPage customers={customers} role={user.role} search={search} onSearch={setSearch} onAdd={() => setDialog({ kind: 'customer' })} onEdit={item => setDialog({ kind: 'customer', item: item as unknown as RecordValue })} onProfile={item => setProfileCustomer(item)} />}
           {(page === 'repairs' || page === 'quality') && <RepairBoard repairs={repairs} search={search} onSearch={setSearch} onAdd={() => void openRepairForm()} onOpen={setRepairId} quality={page === 'quality'} />}
           {page === 'diagnostics' && <DiagnosticsPage role={user.role} />}
           {page === 'quotes' && <QuotesPage role={user.role} initial={quoteStart} onConsume={() => setQuoteStart(null)} />}
@@ -407,6 +420,8 @@ function App() {
       </main>
       {globalOpen && <SearchDialog onClose={() => setGlobalOpen(false)} onChoose={chooseSearch} />}
       {invoiceId !== null && <InvoiceDialog id={invoiceId} role={user.role} onClose={() => setInvoiceId(null)} onChanged={() => void refresh()} />}
+      {profileCustomer && <CustomerProfileDialog customer={profileCustomer} role={user.role} onClose={() => setProfileCustomer(null)}
+        onInvoice={id => { setProfileCustomer(null); setInvoiceId(id) }} />}
       {repairId !== null && <RepairWorkspace id={repairId} role={user.role} startTab={page === 'quality' ? 'Quality' : page === 'credits' ? 'Payments' : undefined}
         onClose={() => setRepairId(null)} onChanged={() => void refresh()} onEdit={item => { setRepairId(null); void openRepairForm(item) }}
         onQuote={item => { setRepairId(null); navigate('quotes'); setQuoteStart(item) }} />}
@@ -466,6 +481,7 @@ function PointOfSale(props: {
   discount: number; setDiscount: (value: number) => void; serviceCharge: number; setServiceCharge: (value: number) => void
   paymentMethod: string; setPaymentMethod: (value: string) => void; paymentAmount: string; setPaymentAmount: (value: string) => void
   subtotal: number; total: number; busy: boolean; onComplete: (payments: { method: string; amount: number }[]) => Promise<boolean | undefined>
+  onCustomersChanged?: () => Promise<void>
   onHold: (label: string) => Promise<void>; onResume: (id: number) => Promise<void>
 }) {
   const [category, setCategory] = useState('All items')
@@ -475,7 +491,48 @@ function PointOfSale(props: {
   const [checkout, setCheckout] = useState(false)
   const [held, setHeld] = useState<RecordValue[] | null>(null)
   const [holdOpen, setHoldOpen] = useState(false)
+  const [customerPhone, setCustomerPhone] = useState('')
+  const [newCustomerName, setNewCustomerName] = useState('')
+  const [profileHint, setProfileHint] = useState<CustomerProfile | null>(null)
   const { error, busy, perform } = useWork()
+  const phoneDigits = (value: unknown) => {
+    const digits = String(value || '').replace(/\D/g, '')
+    return digits.startsWith('94') && digits.length >= 11 ? '0' + digits.slice(2) : digits.length === 9 && !digits.startsWith('0') ? '0' + digits : digits
+  }
+  const selectedCustomer = props.customers.find(customer => String(customer.id) === props.customerId)
+  const exactPhoneMatch = customerPhone.trim() ? props.customers.find(customer => phoneDigits(customer.phone) === phoneDigits(customerPhone)) : undefined
+  useEffect(() => {
+    if (selectedCustomer) setCustomerPhone(selectedCustomer.phone || '')
+  }, [props.customerId]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!props.customerId) { setProfileHint(null); return }
+    let active = true
+    window.bishop.request<CustomerProfile>('customers:profile', { id: Number(props.customerId) })
+      .then(profile => { if (active) setProfileHint(profile) }).catch(() => { if (active) setProfileHint(null) })
+    return () => { active = false }
+  }, [props.customerId])
+  const chooseCustomer = (id: string) => {
+    props.setCustomerId(id)
+    const customer = props.customers.find(item => String(item.id) === id)
+    setCustomerPhone(customer?.phone || '')
+    setNewCustomerName('')
+  }
+  const searchCustomerByPhone = (value: string) => {
+    setCustomerPhone(value)
+    const match = props.customers.find(customer => phoneDigits(customer.phone) === phoneDigits(value))
+    if (match) props.setCustomerId(String(match.id))
+    else if (value.trim() && phoneDigits(value).length >= 9) props.setCustomerId('')
+  }
+  const createCustomerAtPos = () => perform(async () => {
+    const name = newCustomerName.trim()
+    if (!name) throw new Error('Enter the new customer name')
+    await window.bishop.saveCustomer({ name, phone: customerPhone.trim(), whatsappNumber: customerPhone.trim() })
+    await props.onCustomersChanged?.()
+    const fresh = await window.bishop.listCustomers({ search: customerPhone.trim() })
+    const created = fresh.find(customer => phoneDigits(customer.phone) === phoneDigits(customerPhone)) || exactPhoneMatch
+    if (created) props.setCustomerId(String(created.id))
+    setNewCustomerName('')
+  })
   useEffect(() => {
     if (!productSearch && category === 'All items') return
     let active = true
@@ -504,7 +561,8 @@ function PointOfSale(props: {
   }, [hasItems])
   const updateLine = (id: number, patch: Partial<CartLine>) => props.setCart(current => current.map(line => {
     if (line.product.id !== id) return line
-    const updated = { ...line, ...patch }
+    let updated = { ...line, ...patch }
+    if (patch.quantity) updated = { ...updated, serialNumbers: Array.from({ length: patch.quantity }, (_, index) => line.serialNumbers?.[index] || '') }
     return { ...updated, discount: Math.min(updated.discount, updated.product.selling_price * updated.quantity) }
   }))
   return <>
@@ -534,9 +592,27 @@ function PointOfSale(props: {
       </section>
       <section className="panel cart-panel">
         <div className="cart-title"><div><h2>Current sale</h2><p>{props.cart.length} line items</p></div><ShoppingBag size={18} /></div>
-        <label className="field"><span>Customer</span><select value={props.customerId} onChange={event => props.setCustomerId(event.target.value)}><option value="">Walk-in customer</option>{props.customers.map(customer => <option value={customer.id} key={customer.id}>{customer.name} · {customer.phone}</option>)}</select></label>
+        <div className="pos-customer">
+          <label className="field"><span>Customer phone / WhatsApp</span><input inputMode="tel" placeholder="Type phone to auto-find customer" value={customerPhone} onChange={event => searchCustomerByPhone(event.target.value)} /></label>
+          <label className="field"><span>Customer</span><select value={props.customerId} onChange={event => chooseCustomer(event.target.value)}><option value="">Walk-in customer</option>{props.customers.map(customer => <option value={customer.id} key={customer.id}>{customer.name} · {customer.phone}</option>)}</select></label>
+          {selectedCustomer && <p className="customer-hint">{profileHint ? `${profileHint.summary.purchases} purchase${profileHint.summary.purchases === 1 ? '' : 's'} · ${money(profileHint.summary.totalSpending)} spent · ${profileHint.summary.activeWarranties} active warrant${profileHint.summary.activeWarranties === 1 ? 'y' : 'ies'}` : `${selectedCustomer.name} selected`}</p>}
+          {!selectedCustomer && phoneDigits(customerPhone).length >= 9 && !exactPhoneMatch && <div className="new-customer-box">
+            <span>New customer</span><input aria-label="New customer name" placeholder="Customer full name" value={newCustomerName} onChange={event => setNewCustomerName(event.target.value)} />
+            <button type="button" className="button secondary" disabled={busy || !newCustomerName.trim()} onClick={() => void createCustomerAtPos()}>Add customer</button>
+          </div>}
+        </div>
         <div className="cart-lines">{props.cart.map(line => <div className="cart-line" key={line.product.id}>
-          <div className="cart-product"><strong>{line.product.name}</strong><small>{money(line.product.selling_price)} each</small><label className="line-discount">Discount <input aria-label={`Discount for ${line.product.name}`} type="number" min="0" max={line.product.selling_price * line.quantity} step="0.01" value={line.discount} onChange={event => updateLine(line.product.id, { discount: Number(event.target.value) })} /></label></div>
+          <div className="cart-product"><strong>{line.product.name}</strong><small>{money(line.product.selling_price)} each</small><label className="line-discount">Discount <input aria-label={`Discount for ${line.product.name}`} type="number" min="0" max={line.product.selling_price * line.quantity} step="0.01" value={line.discount} onChange={event => updateLine(line.product.id, { discount: Number(event.target.value) })} /></label>
+            <details className="line-warranty"><summary>Warranty &amp; serials</summary>
+              <div className="line-warranty-grid">
+                <label>Warranty months<input aria-label={`Warranty months for ${line.product.name}`} type="number" min="0" max="120" value={line.warrantyMonths ?? line.product.warranty_months ?? 0} onChange={event => updateLine(line.product.id, { warrantyMonths: Number(event.target.value) })} /></label>
+                <label>Extra days<input aria-label={`Warranty days for ${line.product.name}`} type="number" min="0" max="3650" value={line.warrantyDays ?? line.product.warranty_days ?? 0} onChange={event => updateLine(line.product.id, { warrantyDays: Number(event.target.value) })} /></label>
+                <label>Type<select aria-label={`Warranty type for ${line.product.name}`} value={line.warrantyType ?? line.product.warranty_type ?? ''} onChange={event => updateLine(line.product.id, { warrantyType: event.target.value })}>
+                  <option value="">Shop default</option><option>Parts &amp; Labour</option><option>Parts Only</option><option>Labour Only</option><option>Manufacturer Warranty</option><option>Shop Warranty</option><option>No Warranty</option></select></label>
+              </div>
+              {Array.from({ length: line.quantity }, (_, index) => <label className="line-serial" key={index}>Serial {index + 1}<input aria-label={`Serial number ${index + 1} for ${line.product.name}`} placeholder="Optional — one per unit" value={line.serialNumbers?.[index] || ''}
+                onChange={event => updateLine(line.product.id, { serialNumbers: (line.serialNumbers || []).map((serial, i) => i === index ? event.target.value : serial) })} /></label>)}
+            </details></div>
           <div className="quantity-control"><button aria-label="Decrease quantity" onClick={() => line.quantity === 1 ? props.setCart(current => current.filter(item => item.product.id !== line.product.id)) : updateLine(line.product.id, { quantity: line.quantity - 1 })}>−</button><span>{line.quantity}</span><button aria-label="Increase quantity" disabled={line.quantity >= line.product.quantity} onClick={() => updateLine(line.product.id, { quantity: line.quantity + 1 })}>+</button></div>
           <strong className="cart-line-total">{money(line.product.selling_price * line.quantity - line.discount)}</strong>
         </div>)}
@@ -602,7 +678,10 @@ function InventoryPage({ page, products, role, search, onSearch, onRefresh, onAd
       { label: 'Category', cell: row => row.category },{ label: 'Selling', cell: row => money(row.selling_price) },
       ...(canManage ? [{ label: 'Buying', cell: (row: Product) => money(row.buying_price) }] : []),
       { label: 'Available', cell: row => row.quantity },{ label: 'Status', cell: row => <Badge status={stockStatus(row)} /> },
-      { label: 'Warranty', cell: row => row.warranty_months ? row.warranty_months + ' mo.' : '?' },
+      { label: 'Warranty', cell: row => {
+        const months = Number(row.warranty_months || 0), days = Number(row.warranty_days || 0)
+        return [months ? `${months} mo.` : '', days ? `${days} days` : ''].filter(Boolean).join(' + ') || 'No warranty'
+      } },
       { label: 'Actions', cell: row => <div className="row-actions"><button title="Print barcode" aria-label="Print barcode" onClick={() => onBarcode(row)}><Barcode size={17} /></button>
         {canManage && <><button title="Edit product" aria-label="Edit product" onClick={() => onEdit(row)}><Settings size={17} /></button>
           <button title="Adjust stock" aria-label="Adjust stock" onClick={() => onAdjust(row)}><ArrowLeftRight size={17} /></button>
@@ -629,17 +708,19 @@ function SalesPage({ sales, search, onSearch, from, to, setFrom, setTo, onOpen }
     ]} /></>
 }
 
-function CustomersPage({ customers, role, search, onSearch, onAdd, onEdit }: {
+function CustomersPage({ customers, role, search, onSearch, onAdd, onEdit, onProfile }: {
   customers: Customer[]; role: Role; search: string; onSearch: (value: string) => void; onAdd: () => void; onEdit: (item: Customer) => void
+  onProfile: (item: Customer) => void
 }) {
-  return <><PageHeading title="Customers" description="Find contact details and manage customer records."
+  return <><PageHeading title="Customers" description="Find contact details, purchases, warranties and repair history."
     action={role !== 'technician' && <button className="button primary" onClick={onAdd}><Plus size={16} /> Add customer</button>} />
-    <div className="page-tools"><Field label="Search customers" placeholder="Name or phone" value={search} onChange={event => onSearch(event.currentTarget.value)} /></div>
+    <div className="page-tools"><Field label="Search customers" placeholder="Name, phone or WhatsApp" value={search} onChange={event => onSearch(event.currentTarget.value)} /></div>
     <Table rows={customers} empty="No matching customers" columns={[
-      { label: 'Name', cell: row => <strong>{row.name}</strong> },{ label: 'Phone', cell: row => row.phone || '?' },
-      { label: 'Email', cell: row => row.email || '?' },{ label: 'Address', cell: row => row.address || '?' },
+      { label: 'Name', cell: row => <strong>{row.name}</strong> },{ label: 'Phone', cell: row => row.phone || '—' },
+      { label: 'WhatsApp', cell: row => row.whatsapp_number || row.phone || '—' },
+      { label: 'Email', cell: row => row.email || '—' },{ label: 'Address', cell: row => row.address || '—' },
       ...(manager(role) ? [{ label: 'Lifetime sales', cell: (row: Customer) => money(row.spending) }] : []),
-      ...(role !== 'technician' ? [{ label: 'Action', cell: (row: Customer) => <button className="button secondary" onClick={() => onEdit(row)}>Edit</button> }] : [])
+      ...(role !== 'technician' ? [{ label: 'Action', cell: (row: Customer) => <div className="row-actions"><button className="button secondary" onClick={() => onProfile(row)}>Profile</button><button className="button secondary" onClick={() => onEdit(row)}>Edit</button></div> }] : [])
     ]} /></>
 }
 
@@ -713,7 +794,7 @@ function ReportsPage({ report, from, to, setFrom, setTo }: { report: Record<stri
 function SettingsPage({ settings, onSave, onDirty }: { settings: Record<string, string>; onSave: (values: Record<string, string>) => void; onDirty: () => void }) {
   const [values, setValues] = useState(settings)
   const update = (key: string, value: string) => { onDirty(); setValues(current => ({ ...current, [key]: value })) }
-  const fields = [['businessName','Business name'],['phone','Phone number'],['whatsapp','WhatsApp number'],['email','Email'],['address','Address'],
+  const fields = [['businessName','Business name'],['businessTagline','Business tagline'],['phone','Phone number'],['whatsapp','WhatsApp number'],['email','Email'],['address','Address'],
     ['invoicePrefix','Invoice prefix'],['repairPrefix','Repair job prefix'],['minStock','Default low-stock quantity'],['diagnosticLabour','Default diagnostic labour (Rs.)']]
   return <><PageHeading title="Settings" description="Manage business identity, receipt format and workspace defaults." />
     <form className="panel settings-form feature-form" onSubmit={event => { event.preventDefault(); onSave(values) }}>
@@ -779,6 +860,7 @@ function RecordDialog({ dialog, onClose, onSave, customers, products, suppliers,
   const contact = (label: string) => <div className="form-grid">
     <FormField label={label + ' name'} name="name" required autoFocus value={item?.name} />
     <FormField label="Phone" name="phone" type="tel" value={item?.phone} />
+    {kind === 'customer' && <FormField label="WhatsApp number" name="whatsappNumber" type="tel" value={item?.whatsapp_number ?? item?.phone} />}
     <FormField label="Email" name="email" type="email" value={item?.email} />
     <FormField label="Address" name="address" value={item?.address} />
     {kind === 'customer' && <FormField label="Notes" name="notes" value={item?.notes} />}
@@ -797,6 +879,11 @@ function RecordDialog({ dialog, onClose, onSave, customers, products, suppliers,
         {!item?.id && <FormField label="Starting quantity" name="quantity" type="number" min="0" required value={0} />}
         <FormField label="Minimum stock" name="minQuantity" type="number" min="0" required value={item?.min_quantity ?? 3} />
         <FormField label="Warranty (months)" name="warrantyMonths" type="number" min="0" max="120" value={item?.warranty_months ?? 0} />
+        <FormField label="Warranty — extra days" name="warrantyDays" type="number" min="0" max="3650" value={item?.warranty_days ?? 0} />
+        <Select label="Default warranty type" name="warrantyType" defaultValue={String(item?.warranty_type || '')}
+          options={[{ value: '', label: 'Shop default' }, { value: 'Parts & Labour', label: 'Parts & Labour' }, { value: 'Parts Only', label: 'Parts Only' },
+            { value: 'Labour Only', label: 'Labour Only' }, { value: 'Manufacturer Warranty', label: 'Manufacturer Warranty' },
+            { value: 'Shop Warranty', label: 'Shop Warranty' }, { value: 'No Warranty', label: 'No Warranty' }]} />
         <FormField label="Location" name="location" value={item?.location} />
         <FormField label="Description" name="description" value={item?.description} />
         <Field label="Product photo" name="image" type="file" accept="image/jpeg,image/png,image/webp" />

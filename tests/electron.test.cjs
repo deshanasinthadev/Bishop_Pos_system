@@ -231,6 +231,58 @@ test('SQLite sale, stock, profit, role boundaries, repairs and backup', async (t
     assert.match(await invoke('assistant:ask', { question: 'Which products are selling fastest?' }), /charger/i)
   })
 
+  await t.test('smart warranty checkout, lookup, profile and audit', async () => {
+    const { warrantyExpiry } = require('../electron/operations.cjs')
+    await invoke('purchases:create', { supplierId: 1, items: [{ productId: 1, quantity: 10, unitCost: 60 }] })
+    await invoke('products:save', { id: 1, name: 'USB-C charger', sku: 'CHG-001', category: 'Mobile',
+      buyingPrice: 60, sellingPrice: 100, quantity: 0, minQuantity: 3, warrantyMonths: 12, warrantyDays: 0, warrantyType: 'Parts & Labour' })
+    await assert.rejects(() => invoke('customers:save', { name: 'Duplicate phone', phone: '+94 77 123 4567' }), /already exists/)
+    const sale = await invoke('sales:create', { customerId: 1, checkoutKey: 'smart-warranty-sale',
+      items: [{ productId: 1, quantity: 2, serialNumbers: ['SSD-001', 'SSD-002'], warrantyMonths: 3, warrantyDays: 7, warrantyType: 'Parts Only' }],
+      payments: [{ method: 'Cash', amount: 200 }] })
+    assert.equal(sale.warrantiesCreated, 2)
+    assert.match(sale.warrantyCodes[0], /^WAR-\d{6}$/)
+    const detail = await invoke('sales:detail', { id: sale.id })
+    assert.equal(detail.warranties.length, 2)
+    assert.deepEqual(detail.warranties.map(warranty => warranty.serial_number).sort(), ['SSD-001', 'SSD-002'])
+    assert.equal(detail.warranties[0].ends_on, warrantyExpiry(day, 3, 7))
+    assert.equal(detail.warranties[0].warranty_type, 'Parts Only')
+    assert.deepEqual(detail.items[0].serial_numbers, ['SSD-001', 'SSD-002'])
+    await assert.rejects(() => invoke('sales:create', { customerId: 1,
+      items: [{ productId: 1, quantity: 1, serialNumbers: ['SSD-001'] }], payments: [{ method: 'Cash', amount: 100 }] }), /already .*registered/)
+    await assert.rejects(() => invoke('sales:create', { customerId: 1,
+      items: [{ productId: 1, quantity: 2, serialNumbers: ['SSD-ONLY-ONE'] }], payments: [{ method: 'Cash', amount: 200 }] }), /Enter 2 serial/)
+    const bySerial = await invoke('warranties:list', { search: 'SSD-002' })
+    assert.equal(bySerial.length, 1)
+    assert.equal(bySerial[0].status, 'Active')
+    const byPhone = await invoke('warranties:list', { search: '0771234567' })
+    assert.ok(byPhone.length >= 2)
+    const byCode = await invoke('warranties:list', { search: sale.warrantyCodes[0] })
+    assert.equal(byCode.length, 1)
+    const heldId = await invoke('sales:hold', { label: 'Warranty held bill', payload: { customerId: 1, discount: 0, serviceCharge: 0,
+      cart: [{ id: 1, quantity: 1, discount: 0, serialNumbers: ['HELD-001'], warrantyMonths: 6 }] } })
+    const resumed = await invoke('sales:resume', { id: heldId })
+    assert.deepEqual(resumed.cart[0].serialNumbers, ['HELD-001'])
+    assert.equal(resumed.cart[0].warrantyMonths, 6)
+    await invoke('sales:discardHold', { id: heldId })
+    const warrantyId = bySerial[0].id
+    const updated = await invoke('warranties:update', { id: warrantyId, serialNumber: 'SSD-002-A',
+      startsOn: bySerial[0].starts_on, endsOn: bySerial[0].ends_on, warrantyType: 'Parts Only',
+      terms: 'Updated test terms', status: 'Active', reason: 'Serial label corrected' })
+    assert.equal(updated.serial_number, 'SSD-002-A')
+    assert.ok(updated.auditLogs.length >= 2)
+    const profile = await invoke('customers:profile', { id: 1 })
+    assert.ok(profile.summary.purchases >= 1)
+    assert.ok(profile.invoices.some(invoice => invoice.id === sale.id))
+    assert.ok(profile.items.some(item => item.serial_numbers?.includes('SSD-001')))
+    assert.ok(profile.warranties.some(warranty => warranty.serial_number === 'SSD-002-A'))
+    const warrantySummary = await invoke('warranties:summary')
+    assert.ok(warrantySummary.active >= 2)
+    const dashboard = await invoke('dashboard:summary', { from: day, to: day })
+    assert.ok(dashboard.warranties.active >= 2)
+    assert.ok(Array.isArray(dashboard.expiringWarranties))
+  })
+
   await t.test('admin permissions, Excel round-trip and validated restore', async () => {
     await invoke('users:create', { name: 'Shop Admin', username: 'admin', role: 'admin', password: 'admin-secure-password' })
     await invoke('auth:logout')

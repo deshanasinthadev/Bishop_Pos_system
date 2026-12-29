@@ -10,7 +10,8 @@ const features = new Set([
   'repairs:detail', 'repairs:quality', 'repairs:part', 'repairs:payment',
   'diagnostics:options', 'diagnostics:run', 'diagnostics:save',
   'quotes:list', 'quotes:detail', 'quotes:save', 'quotes:status', 'quotes:convert',
-  'warranties:list', 'warranties:detail', 'warranties:create', 'warranties:claim',
+  'warranties:list', 'warranties:detail', 'warranties:create', 'warranties:update', 'warranties:claim', 'warranties:claimStatus', 'warranties:summary',
+  'customers:profile', 'sales:whatsapp',
   'cash:state', 'cash:open', 'cash:close', 'purchases:payment',
   'assistant:ask', 'restock:recommend', 'documents:output', 'customers:whatsapp',
   'spreadsheet:export', 'spreadsheet:import', 'backup:list', 'backup:restore'

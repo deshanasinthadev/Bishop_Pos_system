@@ -1,4 +1,5 @@
 const fs = require('node:fs')
+const path = require('node:path')
 const crypto = require('node:crypto')
 const { atomicWrite } = require('./platform.cjs')
 const { suggestCategory } = require('./product-categories.cjs')
@@ -6,35 +7,89 @@ const { suggestCategory } = require('./product-categories.cjs')
 const escape = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char])
 const currency = value => 'Rs. ' + Number(value).toLocaleString('en-LK', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 const date = value => new Intl.DateTimeFormat('en-LK', { dateStyle: 'medium', timeZone: 'Asia/Colombo' }).format(new Date(value))
+const phoneInternational = value => {
+  const digits = String(value ?? '').replace(/\D/g, '')
+  if (!digits) return ''
+  return digits.startsWith('0') ? '94' + digits.slice(1) : digits.length === 9 ? '94' + digits : digits
+}
+const durationText = warranty => {
+  const parts = []
+  if (Number(warranty.duration_months || warranty.warranty_months || 0)) parts.push(`${warranty.duration_months || warranty.warranty_months} month${Number(warranty.duration_months || warranty.warranty_months) === 1 ? '' : 's'}`)
+  if (Number(warranty.duration_days || warranty.warranty_days || 0)) parts.push(`${warranty.duration_days || warranty.warranty_days} day${Number(warranty.duration_days || warranty.warranty_days) === 1 ? '' : 's'}`)
+  return parts.join(' + ') || 'No fixed duration'
+}
+const qrImage = async text => {
+  try {
+    const buffer = await require('bwip-js').toBuffer({ bcid: 'qrcode', text: String(text).slice(0, 900), scale: 4, includetext: false })
+    return `<img class="qr-code" alt="Warranty QR code" src="data:image/png;base64,${buffer.toString('base64')}">`
+  } catch { return '' }
+}
 
 function registerDocuments(api) {
-  const { dialog, shell, register, rows, one, run, tx, required, text, minor, integer, now, audit, manage, service, sales, staff,
+  const { app, dialog, shell, register, rows, one, run, tx, required, text, minor, integer, now, audit, manage, service, sales, staff,
     localDay, getUser, auth, saleDetail, quoteDetail, warrantyDetail, findRepair, repairPaid, report, restock } = api
 
-  async function document({ kind, id, mode, from, to, budget, revision }) {
+  async function document(payload = {}, presetPath = '') {
+    const { kind, id, mode, from, to, budget, revision } = payload
     const role = getUser().role
-    const business = Object.fromEntries(rows("SELECT key,value FROM settings WHERE key IN ('businessName','invoiceFooter','receiptSize')").map(row => [row.key, row.value]))
+    const business = Object.fromEntries(rows("SELECT key,value FROM settings WHERE key IN ('businessName','businessTagline','phone','whatsapp','email','address','invoiceFooter','receiptSize')").map(row => [row.key, row.value]))
+    business.businessName ||= 'Bishop Technologies'
+    business.businessTagline ||= 'Laptop Repairs | Computer Services | Mobile Repairs'
+    business.phone ||= '072 748 4211'
     const sections = []
     const table = (headers, data) => sections.push(`<table><thead><tr>${headers.map(cell => `<th>${escape(cell)}</th>`).join('')}</tr></thead>
       <tbody>${data.map(row => `<tr>${row.map(cell => `<td>${escape(cell)}</td>`).join('')}</tr>`).join('')}</tbody></table>`)
     const line = (label, value) => sections.push(`<p><strong>${escape(label)}</strong> ${escape(value)}</p>`)
+    const heading = value => sections.push(`<h2>${escape(value)}</h2>`)
     let title, reference
     if (kind === 'invoice') {
       if (!sales.includes(role)) throw new Error('Invoice access is restricted')
       const sale = saleDetail(id)
+      const warranties = Array.isArray(sale.warranties) ? sale.warranties : []
+      const warrantiesByItem = new Map()
+      for (const warranty of warranties) {
+        const list = warrantiesByItem.get(warranty.sale_item_id) || []
+        list.push(warranty)
+        warrantiesByItem.set(warranty.sale_item_id, list)
+      }
       title = mode === 'thermal' ? 'Sales receipt' : 'Sales invoice'
       reference = sale.invoice_no
-      line('Customer', sale.customer || 'Walk-in customer')
+      line('Invoice', sale.invoice_no)
+      line('Customer', [sale.customer || 'Walk-in customer', sale.whatsapp_number || sale.phone].filter(Boolean).join(' · '))
       line('Issued', date(sale.created_at))
-      table(['Item', 'Qty', 'Unit price', 'Discount'], sale.items.map(item => [item.name, item.quantity, currency(item.unit_price), currency(item.discount)]))
+      table(['Item', 'Serial number', 'Qty', 'Unit price', 'Discount', 'Amount'], sale.items.map(item => {
+        const linked = warrantiesByItem.get(item.id) || []
+        const serials = linked.map(warranty => warranty.serial_number).filter(Boolean)
+        const itemSerials = Array.isArray(item.serial_numbers) ? item.serial_numbers : []
+        return [[item.name, [item.brand, item.model].filter(Boolean).join(' ')].filter(Boolean).join(' — '),
+          (serials.length ? serials : itemSerials).join(', ') || '—', item.quantity, currency(item.unit_price), currency(item.discount),
+          currency(Math.round(Number(item.unit_price || 0)*100) * Number(item.quantity || 0)/100 - Number(item.discount || 0))]
+      }))
       line('Subtotal', currency(sale.subtotal))
       line('Invoice discount', currency(sale.discount))
       line('Service charge', currency(sale.service_charge))
-      if (sale.returns.length) table(['Returned item', 'Qty', 'Credit', 'Refund'], sale.returns.map(item => [item.name, item.quantity, currency(item.amount_minor/100), currency(item.refund_minor/100)]))
+      if (sale.returns?.length) table(['Returned item', 'Qty', 'Credit', 'Refund'], sale.returns.map(item => [item.name, item.quantity, currency(item.amount_minor/100), currency(item.refund_minor/100)]))
+      if (sale.payments?.length) table(['Payment method', 'Amount', 'Date'], sale.payments.map(payment => [payment.method, currency(payment.amount), date(payment.created_at)]))
       line('Total', currency(sale.netTotal))
       line('Paid', currency(sale.netPaid))
       line('Balance', currency(sale.netTotal-sale.netPaid))
       line('Payment', sale.payment_method)
+      if (warranties.length) {
+        heading('Warranty details')
+        table(['Warranty ID', 'Product', 'Serial', 'Qty', 'Warranty period', 'Start', 'Expiry', 'Status'], warranties.map(warranty => [
+          warranty.warranty_code || 'WAR-' + warranty.id,
+          [warranty.description || warranty.product_name || warranty.product, warranty.brand, warranty.model].filter(Boolean).join(' — '),
+          warranty.serial_number || '—', warranty.quantity || 1, durationText(warranty), date(warranty.starts_on), date(warranty.ends_on), warranty.status || warranty.warranty_status || 'Active'
+        ]))
+        const terms = [...new Set(warranties.map(warranty => warranty.terms).filter(Boolean))]
+        if (terms.length) sections.push(`<div class="terms"><h3>Warranty terms &amp; conditions</h3>${terms.map(term => `<p>${escape(term)}</p>`).join('')}</div>`)
+        const qrText = ['BISHOP TECHNOLOGIES WARRANTY', `Invoice: ${sale.invoice_no}`, `Customer: ${sale.customer || 'Walk-in'} ${sale.phone || ''}`.trim(),
+          ...warranties.map(warranty => `${warranty.warranty_code || 'WAR-' + warranty.id} | ${warranty.description || ''} | Serial: ${warranty.serial_number || '—'} | Expires: ${warranty.ends_on}`)].join('\n')
+        const qr = await qrImage(qrText)
+        if (qr) sections.push(`<div class="qr-block"><h3>Scan for warranty details</h3>${qr}<p>Keep this invoice safe. Mention your phone number, invoice number or serial number when you visit us.</p></div>`)
+      } else {
+        line('Warranty', 'No warranty is registered for the items on this invoice.')
+      }
     } else if (kind === 'quotation') {
       const quote = quoteDetail(id)
       const selected = revision ? quote.revisions.find(entry => entry.revision === Number(revision)) : quote.revision
@@ -74,12 +129,24 @@ function registerDocuments(api) {
     } else if (kind === 'warranty') {
       const warranty = warrantyDetail(id)
       title = 'Warranty certificate'
-      reference = 'WAR-' + warranty.id
+      reference = warranty.warranty_code || 'WAR-' + warranty.id
+      line('Warranty ID', reference)
       line('Coverage', warranty.kind + ' · ' + warranty.description)
-      line('Customer', warranty.customer || 'Walk-in customer')
+      line('Product', [warranty.product, warranty.brand, warranty.model].filter(Boolean).join(' — ') || warranty.description)
+      line('Serial number', warranty.serial_number || '—')
+      line('Quantity', warranty.quantity || 1)
+      line('Customer', [warranty.customer || 'Walk-in customer', warranty.whatsapp_number || warranty.phone].filter(Boolean).join(' · '))
       line('Original record', warranty.invoice_no || warranty.job_no || '')
+      line('Warranty type', warranty.warranty_type || 'Shop Warranty')
+      line('Warranty period', durationText(warranty))
       line('Starts', date(warranty.starts_on))
       line('Expires', date(warranty.ends_on))
+      line('Status', warranty.status || warranty.warranty_status || 'Active')
+      if (warranty.terms) sections.push(`<div class="terms"><h3>Warranty terms &amp; conditions</h3><p>${escape(warranty.terms)}</p></div>`)
+      const qr = await qrImage(['BISHOP TECHNOLOGIES WARRANTY', `Warranty ID: ${reference}`, `Product: ${warranty.description || ''}`,
+        `Serial: ${warranty.serial_number || '—'}`, `Invoice: ${warranty.invoice_no || warranty.job_no || ''}`,
+        `Customer phone: ${warranty.phone || ''}`, `Expires: ${warranty.ends_on}`].join('\n'))
+      if (qr) sections.push(`<div class="qr-block"><h3>Scan for warranty details</h3>${qr}</div>`)
     } else if (kind === 'report' || kind === 'restock') {
       if (!manage.includes(role)) throw new Error('Manager access required')
       if (kind === 'report') {
@@ -108,23 +175,34 @@ function registerDocuments(api) {
     const width = business.receiptSize === '58mm' ? 58 : 80
     let destination
     if (mode === 'pdf') {
-      const result = await dialog.showSaveDialog({ title: 'Save PDF', defaultPath: title + '-' + String(reference).replace(/[^a-zA-Z0-9-]+/g, '-') + '.pdf',
-        filters: [{ name: 'PDF document', extensions: ['pdf'] }] })
-      if (result.canceled || !result.filePath) return false
-      destination = result.filePath
+      if (presetPath) destination = presetPath
+      else {
+        const result = await dialog.showSaveDialog({ title: 'Save PDF', defaultPath: title + '-' + String(reference).replace(/[^a-zA-Z0-9-]+/g, '-') + '.pdf',
+          filters: [{ name: 'PDF document', extensions: ['pdf'] }] })
+        if (result.canceled || !result.filePath) return false
+        destination = result.filePath
+      }
     }
     if (getUser()?.role !== role) throw new Error('Sign in again to continue')
     const { BrowserWindow } = require('electron')
     const win = new BrowserWindow({ show: false, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, javascript: false } })
     try {
+      const header = thermal
+        ? `<h1>${escape(business.businessName)}</h1>`
+        : `<div class="brand-band"><div><h1>${escape(business.businessName)}</h1><p>${escape(business.businessTagline)}</p></div><div class="brand-contact"><strong>${escape(business.phone)}</strong>${business.email ? `<span>${escape(business.email)}</span>` : ''}</div></div>`
       const html = `<!doctype html><html><head><meta charset="utf-8"><title>${escape(title)}</title><style>
-        @page{margin:${thermal ? '3mm' : '14mm'}}body{font: ${thermal ? 10 : 13}px Arial,sans-serif;color:#0f172a;margin:0}
-        h1{font-size:${thermal ? 16 : 25}px;margin:0 0 6px}h2{font-size:${thermal ? 13 : 17}px;margin:8px 0}
-        p{margin:7px 0;white-space:pre-wrap}table{border-collapse:collapse;width:100%;margin:12px 0}
-        th,td{text-align:left;border-bottom:1px solid #cbd5e1;padding:${thermal ? 3 : 7}px;overflow-wrap:anywhere}
-        tr{break-inside:avoid}img{max-width:100%}footer{margin-top:15px;border-top:1px solid #cbd5e1;padding-top:8px}
-        </style></head><body><h1>${escape(business.businessName)}</h1><h2>${escape(title)}</h2><p>${escape(reference)}</p>
-        ${sections.join('')}<footer>${escape(business.invoiceFooter)}</footer></body></html>`
+        @page{margin:${thermal ? '3mm' : '13mm'}}body{font: ${thermal ? 10 : 13}px Arial,sans-serif;color:#0f172a;margin:0}
+        body.a4{background:#fff}h1{font-size:${thermal ? 16 : 25}px;margin:0 0 6px}h2{font-size:${thermal ? 13 : 17}px;margin:14px 0 8px;color:#172554}
+        h3{font-size:14px;margin:12px 0 6px;color:#3730a3}p{margin:7px 0;white-space:pre-wrap}table{border-collapse:collapse;width:100%;margin:12px 0;overflow:hidden;border-radius:8px}
+        th,td{text-align:left;border-bottom:1px solid #dbeafe;padding:${thermal ? 3 : 7}px;overflow-wrap:anywhere}
+        body.a4 th{background:linear-gradient(90deg,#0b1e4b,#1d4ed8 55%,#7c3aed);color:#fff}body.a4 td{color:#1e293b}
+        tr{break-inside:avoid}img{max-width:100%}footer{margin-top:18px;border-top:2px solid #2563eb;padding-top:9px;color:#475569}
+        .brand-band{display:flex;justify-content:space-between;gap:18px;align-items:flex-end;padding:18px 20px;border-radius:12px;color:#fff;background:linear-gradient(120deg,#081736,#164e9e 52%,#6d28d9);margin-bottom:18px}
+        .brand-band h1{color:#fff;margin:0}.brand-band p{margin:5px 0 0;color:#dbeafe}.brand-contact{display:flex;flex-direction:column;align-items:flex-end;gap:3px;font-size:12px}
+        .terms{border:1px solid #bfdbfe;background:#eff6ff;border-radius:10px;padding:10px 14px;margin:14px 0}.qr-block{text-align:center;border:1px solid #ddd6fe;background:#f5f3ff;border-radius:10px;padding:12px;margin:14px 0}
+        .qr-code{width:150px;height:150px}.qr-block p{color:#475569;font-size:11px}
+        </style></head><body class="${thermal ? 'thermal' : 'a4'}">${header}<h2>${escape(title)}</h2><p>${escape(reference)}</p>
+        ${sections.join('')}<footer><strong>${escape(business.businessName)}</strong> · ${escape(business.phone)}${business.address ? ' · ' + escape(business.address) : ''}<br>${escape(business.invoiceFooter || '')}</footer></body></html>`
       await win.loadURL('data:text/html;charset=UTF-8,' + encodeURIComponent(html))
       if (mode === 'pdf') atomicWrite(destination, await win.webContents.printToPDF({ pageSize: 'A4', printBackground: true }))
       else await new Promise((resolve, reject) => win.webContents.print({
@@ -135,14 +213,35 @@ function registerDocuments(api) {
   }
 
   const label = key => key.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/^./, letter => letter.toUpperCase())
-  register('documents:output', staff, document)
+  register('documents:output', staff, payload => document(payload))
   register('customers:whatsapp', service, async ({ id, message }) => {
     const job = findRepair(id)
-    const phone = job.customer_id && one('SELECT phone FROM customers WHERE id=?', job.customer_id)?.phone?.replace(/\D/g, '')
-    if (!phone || phone.length < 9) throw new Error('This customer needs a valid phone number')
-    const international = phone.startsWith('0') ? '94' + phone.slice(1) : phone.length === 9 ? '94' + phone : phone
+    const customer = job.customer_id && one('SELECT phone,whatsapp_number FROM customers WHERE id=?', job.customer_id)
+    const international = phoneInternational(customer?.whatsapp_number || customer?.phone)
+    if (!international || international.length < 9) throw new Error('This customer needs a valid phone number')
     await shell.openExternal('https://wa.me/' + international + '?text=' + encodeURIComponent(required(message, 'message', 1200)))
     return true
+  })
+  register('sales:whatsapp', sales, async ({ id }) => {
+    const sale = saleDetail(id)
+    const international = phoneInternational(sale.whatsapp_number || sale.phone)
+    if (!international || international.length < 9) throw new Error('This customer needs a valid WhatsApp number')
+    const folder = path.join(app.getPath('documents'), 'Bishop Technologies', 'Invoices')
+    fs.mkdirSync(folder, { recursive: true })
+    const fileName = String(sale.invoice_no || 'invoice').replace(/[^a-zA-Z0-9-]+/g, '-') + '.pdf'
+    const destination = path.join(folder, fileName)
+    const generated = await document({ kind: 'invoice', id: sale.id, mode: 'pdf' }, destination)
+    if (!generated) throw new Error('The invoice PDF could not be generated')
+    const warrantyCodes = (sale.warranties || []).map(warranty => warranty.warranty_code || 'WAR-' + warranty.id).filter(Boolean)
+    const message = [
+      `Hello ${sale.customer || 'Customer'}, thank you for shopping with Bishop Technologies.`,
+      `Your invoice ${sale.invoice_no} total is Rs. ${Number(sale.netTotal || 0).toLocaleString('en-LK', { minimumFractionDigits: 2 })}.`,
+      warrantyCodes.length ? `Warranty ID: ${warrantyCodes.join(', ')}` : '',
+      'Your invoice PDF has been generated. Please attach the PDF file to this chat.',
+      `Need help? Call us on ${one("SELECT value FROM settings WHERE key IN ('phone','whatsapp') ORDER BY CASE key WHEN 'phone' THEN 0 ELSE 1 END LIMIT 1")?.value || '072 748 4211'}.`].filter(Boolean).join('\n')
+    await shell.openExternal('https://wa.me/' + international + '?text=' + encodeURIComponent(message))
+    if (audit) audit('Invoice WhatsApp opened', sale.invoice_no + ' · ' + destination)
+    return { pdfPath: destination, phone: international, message }
   })
 
   const exportColumns = ['Product ID','SKU','Product Name','Main Category','Subcategory','Brand','Model','Compatible Models','Variant','Barcode','Buying Price','Selling Price','Quantity','Minimum Stock','Supplier','Warranty']

@@ -11,8 +11,8 @@ const qualityTests = {
 }
 
 function registerRepairs(api) {
-  const { register, run, one, rows, tx, audit, now, text, required, minor, integer, localDay, checkedDate, addMonths,
-    reference, availableStock, movement, imageData, canManage, getUser, service } = api
+  const { register, run, one, rows, tx, audit, now, text, required, minor, integer, localDay, checkedDate, warrantyExpiry,
+    DEFAULT_WARRANTY_TERMS, reference, availableStock, movement, imageData, canManage, getUser, service } = api
   const findRepair = id => {
     const job = one('SELECT * FROM repairs WHERE id=?', integer(id, 'repair ID'))
     if (!job) throw new Error('Repair job not found')
@@ -110,12 +110,25 @@ function registerRepairs(api) {
     if (cancelled) run("UPDATE repair_parts SET state='Released' WHERE repair_id=? AND state='Reserved'", id)
     if (delivering) {
       run('UPDATE repairs SET recognized_at=? WHERE id=? AND recognized_at IS NULL', now(), id)
-      if (warranty) run(`INSERT INTO warranties(kind,customer_id,repair_id,starts_on,ends_on,description,created_at)
-        VALUES ('Repair',?,?,?,?,?,?)`, customerId, id, localDay(), addMonths(localDay(), warranty), jobNo + ' repair workmanship', now())
-      const parts = rows(`SELECT rp.product_id,p.name,p.warranty_months FROM repair_parts rp JOIN products p ON p.id=rp.product_id
-        WHERE rp.repair_id=? AND rp.state='Consumed' AND p.warranty_months>0 GROUP BY rp.product_id`, id)
-      for (const part of parts) run(`INSERT INTO warranties(kind,customer_id,product_id,repair_id,starts_on,ends_on,description,created_at)
-        VALUES ('Spare part',?,?,?,?,?,?,?)`, customerId, part.product_id, id, localDay(), addMonths(localDay(), part.warranty_months), part.name, now())
+      const insertWarranty = (kind, productId, quantity, brand, model, starts, ends, months, days, type, description) => {
+        const result = run(`INSERT INTO warranties(kind,customer_id,product_id,repair_id,serial_number,quantity,brand,model,
+          starts_on,ends_on,duration_months,duration_days,warranty_type,warranty_status,terms,description,created_at,updated_at)
+          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, kind, customerId, productId, id, '', quantity, brand, model,
+          starts, ends, months, days, type, 'Active', DEFAULT_WARRANTY_TERMS, description, now(), now())
+        const warrantyId = result.lastInsertRowid
+        run('UPDATE warranties SET warranty_code=? WHERE id=?', 'WAR-' + String(warrantyId).padStart(6, '0'), warrantyId)
+        run('INSERT INTO warranty_audit_logs(warranty_id,user_id,action,details,created_at) VALUES (?,?,?,?,?)',
+          warrantyId, getUser().id, 'Warranty registered', jobNo + ' · ' + description, now())
+        return warrantyId
+      }
+      if (warranty) insertWarranty('Repair', null, 1, text(p.brand || current.brand || '', 'brand', 80), text(p.model || current.model || '', 'model', 80),
+        localDay(), warrantyExpiry(localDay(), warranty, 0), warranty, 0, 'Repair Workmanship', jobNo + ' repair workmanship')
+      const parts = rows(`SELECT rp.product_id,p.name,p.brand,p.model,p.warranty_months,p.warranty_days,p.warranty_type,SUM(rp.quantity) quantity
+        FROM repair_parts rp JOIN products p ON p.id=rp.product_id
+        WHERE rp.repair_id=? AND rp.state='Consumed' AND (p.warranty_months>0 OR p.warranty_days>0) GROUP BY rp.product_id`, id)
+      for (const part of parts) insertWarranty('Spare part', part.product_id, part.quantity, part.brand || '', part.model || '',
+        localDay(), warrantyExpiry(localDay(), part.warranty_months, part.warranty_days), part.warranty_months, part.warranty_days,
+        part.warranty_type || 'Shop Warranty', part.name)
     }
     if (Array.isArray(p.photos)) {
       const count = one('SELECT COUNT(*) count FROM repair_photos WHERE repair_id=?', id).count

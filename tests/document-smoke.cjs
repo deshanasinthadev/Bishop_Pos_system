@@ -32,9 +32,11 @@ if (!process.versions.electron) {
       const handlers = new Map()
       const date = '2026-12-09'
       let output
-      const sale = { invoice_no: 'TEST-INVOICE', customer: 'QA <Customer>', created_at: date, netTotal: 110.55, netPaid: 40,
-        subtotal: 100.55, discount: 0, service_charge: 10, payment_method: 'Cash', returns: [],
-        items: [{ name: 'Charger', quantity: 1, unit_price: 100.55, discount: 0 }] }
+      const sale = { invoice_no: 'TEST-INVOICE', customer: 'QA <Customer>', phone: '0770001122', whatsapp_number: '0770001122', created_at: date, netTotal: 110.55, netPaid: 40,
+        subtotal: 100.55, discount: 0, service_charge: 10, payment_method: 'Cash', returns: [], payments: [{ method: 'Cash', amount: 40, created_at: date }],
+        items: [{ id: 1, name: 'Charger', brand: 'Anker', model: '20W', quantity: 1, unit_price: 100.55, discount: 0, serial_numbers: ['QA-SER-001'] }],
+        warranties: [{ id: 1, sale_item_id: 1, warranty_code: 'WAR-000001', description: 'Charger', product: 'Charger', brand: 'Anker', model: '20W',
+          serial_number: 'QA-SER-001', quantity: 1, duration_months: 6, duration_days: 0, starts_on: date, ends_on: '2027-06-09', status: 'Active', terms: 'Test warranty terms.' }] }
       const repair = { job_no: 'TEST-REPAIR', customer_id: 1, device_type: 'Laptop', reported_fault: 'Charging', status: 'Delivered', expected_date: date, final_cost: 50, estimated_cost: 60 }
       const revision = { revision: 1, expires_on: date, customer_name: 'QA Customer',
         lines: [{ description: 'Repair labour', quantity: 1, unitMinor: 5000 }], total_minor: 5000, discount_minor: 0, notes: 'Test quotation' }

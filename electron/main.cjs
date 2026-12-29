@@ -6,7 +6,7 @@ const initSqlJs = require('sql.js')
 const { migrate } = require('./schema.cjs')
 const { createPlatform, atomicWrite } = require('./platform.cjs')
 const { createAuth, accountEmail, hashPassword, userSelect } = require('./auth.cjs')
-const { registerExtensions, minor, imageData, paymentMethod, localDay, addMonths } = require('./operations.cjs')
+const { registerExtensions, minor, imageData, paymentMethod, localDay, warrantyExpiry, phoneKey, DEFAULT_WARRANTY_TERMS, WARRANTY_TYPES } = require('./operations.cjs')
 
 let db
 let activeUser = null
@@ -228,7 +228,10 @@ async function initializeDatabase() {
     invoicePrefix: 'BTP',
     repairPrefix: 'REP',
     receiptSize: '80mm',
-    invoiceFooter: 'Thank you for choosing Bishop Technologies.'
+    phone: '072 748 4211',
+    whatsapp: '072 748 4211',
+    businessTagline: 'Laptop Repairs | Computer Services | Mobile Repairs',
+    invoiceFooter: 'Thank you for choosing Bishop Technologies. Please retain this invoice for warranty claims.'
   }
   const insertSetting = db.prepare('INSERT OR IGNORE INTO settings(key,value) VALUES (?,?)')
   db.transaction(() => Object.entries(defaults).forEach(([key, value]) => insertSetting.run(key, value)))()
@@ -275,20 +278,55 @@ function createSale(sale, quotedPrices = false) {
     if (previous) return { id: previous.id, invoiceNo: previous.invoice_no, total: previous.total, paid: previous.paid, balance: (minor(previous.total)-minor(previous.paid))/100 }
     if (sale.heldId && !one('SELECT id FROM held_sales WHERE id=? AND user_id=?', sale.heldId, activeUser.id)) throw new Error('The held bill is no longer available')
     const ordered = new Map()
+      const seenSerials = new Set()
+      const existingSerials = new Set()
+      for (const row of rows('SELECT serial_numbers FROM sale_items WHERE serial_numbers IS NOT NULL AND serial_numbers<>? AND serial_numbers<>?', '', '[]')) {
+        try { for (const serial of JSON.parse(row.serial_numbers)) if (serial) existingSerials.add(String(serial).toLowerCase()) } catch {}
+      }
+      for (const row of rows("SELECT serial_number FROM warranties WHERE serial_number<>''")) existingSerials.add(String(row.serial_number).toLowerCase())
+      const wholeNumber = (value, label, min, max) => {
+        const parsed = Number(value)
+        if (!Number.isSafeInteger(parsed) || parsed < min || parsed > max) throw new Error(`Invalid ${label}`)
+        return parsed
+      }
+      const warrantyFor = (item, product, qty) => {
+        const months = wholeNumber(item.warrantyMonths ?? item.warranty_months ?? product.warranty_months ?? 0, 'warranty months', 0, 120)
+        const days = wholeNumber(item.warrantyDays ?? item.warranty_days ?? product.warranty_days ?? 0, 'warranty days', 0, 3650)
+        const type = text(item.warrantyType ?? item.warranty_type ?? product.warranty_type ?? '', 'warranty type', 80)
+        if (type && !WARRANTY_TYPES.includes(type)) throw new Error('Select a valid warranty type')
+        const terms = text(item.warrantyTerms ?? item.terms ?? '', 'warranty terms', 1000)
+        const source = item.serialNumbers ?? item.serials ?? item.serial_number ?? ''
+        let serials = []
+        if (Array.isArray(source)) serials = source.map(serial => text(serial ?? '', 'serial number', 80)).filter(Boolean)
+        else if (typeof source === 'string') serials = source.split(/[\n,;]+/).map(serial => serial.trim()).filter(Boolean)
+        else if (source != null && source !== '') throw new Error('Invalid serial number')
+        if (serials.length && serials.length !== qty) throw new Error(`Enter ${qty} serial number${qty === 1 ? '' : 's'} for ${product.name}, or leave serial numbers blank`)
+        for (const serial of serials) {
+          const key = serial.toLowerCase()
+          if (existingSerials.has(key)) throw new Error(`Serial number ${serial} has already been sold and registered`)
+          if (seenSerials.has(key)) throw new Error(`Serial number ${serial} is duplicated on this invoice`)
+          seenSerials.add(key)
+          if (one('SELECT id FROM warranties WHERE serial_number<>? AND serial_number=? COLLATE NOCASE', '', serial)) {
+            throw new Error(`Serial number ${serial} is already registered under warranty`)
+          }
+        }
+        return { months, days, type: type || (months || days ? 'Shop Warranty' : ''), terms: terms || DEFAULT_WARRANTY_TERMS, serials }
+      }
       let subtotal = 0
       let cost = 0
       const cart = sale.items.map(item => {
         const qty = Math.floor(number(item.quantity, 'quantity', 1))
-        const product = one('SELECT id,name,selling_price,buying_price,quantity,warranty_months FROM products WHERE id=? AND archived=0', number(item.productId, 'product id', 1))
+        const product = one('SELECT id,name,brand,model,selling_price,buying_price,quantity,warranty_months,warranty_days,warranty_type FROM products WHERE id=? AND archived=0', number(item.productId, 'product id', 1))
         if (!product) throw new Error('A selected product is no longer available')
         ordered.set(product.id, (ordered.get(product.id) || 0) + qty)
         if (ordered.get(product.id) > availableStock(product.id)) throw new Error(`Insufficient stock for ${product.name}`)
         const price = minor(quotedPrices ? item.unitPrice : product.selling_price, 'unit price')
         const lineDiscount = minor(item.discount || 0, 'line discount')
         if (lineDiscount > price * qty) throw new Error(`Discount exceeds line total for ${product.name}`)
+        const warranty = warrantyFor(item, product, qty)
         subtotal += price * qty - lineDiscount
         cost += minor(product.buying_price) * qty
-        return { product, qty, price, lineDiscount }
+        return { product, qty, price, lineDiscount, warranty }
       })
       if (discount > subtotal + serviceCharge) throw new Error('Invoice discount exceeds subtotal')
       const total = subtotal - discount + serviceCharge
@@ -303,14 +341,37 @@ function createSale(sale, quotedPrices = false) {
         VALUES (?,?,?,?,?,?,?,?,?,?)`).run(invoiceNo, sale.customerId ? number(sale.customerId, 'customer id', 1) : null,
         subtotal/100, discount/100, serviceCharge/100, total/100, paid/100, payments.map(p => p.method).join(', '), now(), key)
       const saleId = Number(result.lastInsertRowid)
+      const saleDay = localDay()
+      let warrantiesCreated = 0
+      const warrantyCodes = []
       for (const item of cart) {
         db.prepare('UPDATE products SET quantity=quantity-?,updated_at=? WHERE id=?').run(item.qty, now(), item.product.id)
-        if (item.product.warranty_months > 0 && !one('SELECT id FROM warranties WHERE sale_id=? AND product_id=?', saleId, item.product.id)) {
-          db.prepare("INSERT INTO warranties(kind,customer_id,product_id,sale_id,starts_on,ends_on,description,created_at) VALUES ('Product',?,?,?,?,?,?,?)")
-            .run(sale.customerId || null, item.product.id, saleId, localDay(), addMonths(localDay(), item.product.warranty_months), item.product.name, now())
+        const itemResult = db.prepare(`INSERT INTO sale_items(sale_id,product_id,name,quantity,unit_price,unit_cost,discount,serial_numbers,warranty_months,warranty_days,warranty_type)
+          VALUES (?,?,?,?,?,?,?,?,?,?,?)`).run(saleId, item.product.id, item.product.name, item.qty, item.price/100, item.product.buying_price, item.lineDiscount/100,
+          JSON.stringify(item.warranty.serials), item.warranty.months, item.warranty.days, item.warranty.type)
+        const saleItemId = Number(itemResult.lastInsertRowid)
+        if (item.warranty.months > 0 || item.warranty.days > 0) {
+          const records = item.warranty.serials.length
+            ? item.warranty.serials.map(serial => ({ serial, quantity: 1 }))
+            : [{ serial: '', quantity: item.qty }]
+          const endsOn = warrantyExpiry(saleDay, item.warranty.months, item.warranty.days)
+          for (const record of records) {
+            const warrantyResult = db.prepare(`INSERT INTO warranties(kind,customer_id,product_id,sale_id,sale_item_id,serial_number,quantity,brand,model,
+              starts_on,ends_on,duration_months,duration_days,warranty_type,warranty_status,terms,description,created_at,updated_at)
+              VALUES ('Product',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+              .run(sale.customerId || null, item.product.id, saleId, saleItemId, record.serial, record.quantity,
+                item.product.brand || '', item.product.model || '', saleDay, endsOn, item.warranty.months, item.warranty.days,
+                item.warranty.type, 'Active', item.warranty.terms, item.product.name, now(), now())
+            const warrantyId = Number(warrantyResult.lastInsertRowid)
+            const warrantyCode = 'WAR-' + String(warrantyId).padStart(6, '0')
+            db.prepare('UPDATE warranties SET warranty_code=? WHERE id=?').run(warrantyCode, warrantyId)
+            db.prepare('INSERT INTO warranty_audit_logs(warranty_id,user_id,action,details,created_at) VALUES (?,?,?,?,?)')
+              .run(warrantyId, activeUser?.id ?? null, 'Warranty registered',
+                `${warrantyCode} · ${invoiceNo} · ${item.product.name}${record.serial ? ' · ' + record.serial : ''}`, now())
+            warrantiesCreated++
+            warrantyCodes.push(warrantyCode)
+          }
         }
-        db.prepare(`INSERT INTO sale_items(sale_id,product_id,name,quantity,unit_price,unit_cost,discount)
-          VALUES (?,?,?,?,?,?,?)`).run(saleId, item.product.id, item.product.name, item.qty, item.price/100, item.product.buying_price, item.lineDiscount/100)
         db.prepare(`INSERT INTO stock_movements(product_id,quantity_delta,reason,reference,created_at)
           VALUES (?,?,'Sale',?,?)`).run(item.product.id, -item.qty, invoiceNo, now())
       }
@@ -320,7 +381,7 @@ function createSale(sale, quotedPrices = false) {
       }
       if (sale.heldId) db.prepare('DELETE FROM held_sales WHERE id=? AND user_id=?').run(sale.heldId, activeUser.id)
       audit('Sale completed', `${invoiceNo}; total ${(total/100).toFixed(2)}; cost ${(cost/100).toFixed(2)}`)
-      return { id: saleId, invoiceNo, subtotal: subtotal/100, discount: discount/100, serviceCharge: serviceCharge/100, total: total/100, paid: paid/100, balance: (total-paid)/100 }
+      return { id: saleId, invoiceNo, subtotal: subtotal/100, discount: discount/100, serviceCharge: serviceCharge/100, total: total/100, paid: paid/100, balance: (total-paid)/100, warrantiesCreated, warrantyCodes }
 }
 
 function registerIpc() {
@@ -364,19 +425,22 @@ function registerIpc() {
     rows(`SELECT id,name,sku,barcode,category,brand,model,selling_price,wholesale_price,
       ${canManage() ? 'buying_price' : 'NULL AS buying_price'},
       quantity AS on_hand, quantity - COALESCE((SELECT SUM(rp.quantity) FROM repair_parts rp WHERE rp.product_id=products.id AND rp.state='Reserved'),0) quantity,
-      min_quantity,warranty_months,location,description,image,updated_at FROM products
+      min_quantity,warranty_months,warranty_days,warranty_type,location,description,image,updated_at FROM products
       WHERE archived=0 AND (?='' OR category=?) AND (?='' OR name LIKE ? OR sku LIKE ? OR barcode LIKE ?)
       ORDER BY name LIMIT 500`, category, category, text(search, 'search', 100), `%${search}%`, `%${search}%`, `%${search}%`))
   register('products:save', ['owner', 'admin'], (p) => {
     const timestamp = now()
     const current = p.id ? one('SELECT * FROM products WHERE id=? AND archived=0', p.id) : null
     if (p.id && !current) throw new Error('Product not found')
+    const warrantyType = text(p.warrantyType ?? current?.warranty_type ?? '', 'warranty type', 80)
+    if (warrantyType && !WARRANTY_TYPES.includes(warrantyType)) throw new Error('Select a valid warranty type')
     const data = [
       text(p.name, 'product name', 150), text(p.sku, 'SKU', 60), p.barcode ? text(p.barcode, 'barcode', 80) : null,
       text(p.category, 'category', 80), text(p.brand || '', 'brand', 80), text(p.model || '', 'model', 80),
       minor(p.buyingPrice, 'buying price')/100, minor(p.sellingPrice, 'selling price')/100,
       minor(p.wholesalePrice || 0, 'wholesale price')/100, current ? current.quantity : Math.floor(number(p.quantity ?? 0, 'quantity')),
       Math.floor(number(p.minQuantity ?? one("SELECT value FROM settings WHERE key='minStock'").value, 'minimum quantity')), Math.floor(number(p.warrantyMonths || 0, 'warranty')),
+      Math.floor(number(p.warrantyDays ?? current?.warranty_days ?? 0, 'warranty days')), warrantyType,
       text(p.description ?? current?.description ?? '', 'description', 1000), text(p.location ?? current?.location ?? '', 'location', 80), timestamp
     ]
     if (!data[0] || !data[1] || !['Computer','Mobile','Other'].includes(data[3])) throw new Error('Enter a product name, SKU and inventory section')
@@ -386,12 +450,12 @@ function registerIpc() {
     const transaction = db.transaction(() => {
       if (p.id) {
         db.prepare(`UPDATE products SET name=?,sku=?,barcode=?,category=?,brand=?,model=?,buying_price=?,
-          selling_price=?,wholesale_price=?,quantity=?,min_quantity=?,warranty_months=?,description=?,location=?,updated_at=?
+          selling_price=?,wholesale_price=?,quantity=?,min_quantity=?,warranty_months=?,warranty_days=?,warranty_type=?,description=?,location=?,updated_at=?
           WHERE id=?`).run(...data, number(p.id, 'product id', 1))
       } else {
         const result = db.prepare(`INSERT INTO products(name,sku,barcode,category,brand,model,buying_price,selling_price,
-          wholesale_price,quantity,min_quantity,warranty_months,description,location,created_at,updated_at)
-          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(...data.slice(0, -1), timestamp, timestamp)
+          wholesale_price,quantity,min_quantity,warranty_months,warranty_days,warranty_type,description,location,created_at,updated_at)
+          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(...data.slice(0, -1), timestamp, timestamp)
         if (data[9] > 0) db.prepare(`INSERT INTO stock_movements(product_id,quantity_delta,reason,created_at)
           VALUES (?,?,'Initial stock',?)`).run(result.lastInsertRowid, data[9], timestamp)
       }
@@ -429,9 +493,16 @@ function registerIpc() {
     text(search, 'search', 100), `%${search}%`, `%${search}%`))
   register('customers:save', ['owner', 'admin', 'cashier'], (p) => {
     const values = [text(p.name, 'customer name', 150), text(p.phone || '', 'phone', 40),
-      text(p.email || '', 'email', 150), text(p.address || '', 'address', 300), text(p.notes || '', 'notes', 1000)]
-    if (p.id) db.prepare('UPDATE customers SET name=?,phone=?,email=?,address=?,notes=? WHERE id=?').run(...values, number(p.id, 'id', 1))
-    else db.prepare('INSERT INTO customers(name,phone,email,address,notes,created_at) VALUES (?,?,?,?,?,?)').run(...values, now())
+      text(p.email || '', 'email', 150), text(p.address || '', 'address', 300), text(p.notes || '', 'notes', 1000),
+      text(p.whatsappNumber ?? p.whatsapp_number ?? p.phone ?? '', 'WhatsApp number', 40)]
+    const searchedPhone = phoneKey(values[1])
+    if (searchedPhone) {
+      const duplicate = rows('SELECT id,name,phone FROM customers WHERE id<>?', p.id ? number(p.id, 'id', 1) : 0)
+        .find(customer => phoneKey(customer.phone) === searchedPhone)
+      if (duplicate) throw new Error(`A customer with this phone number already exists (${duplicate.name})`)
+    }
+    if (p.id) db.prepare('UPDATE customers SET name=?,phone=?,email=?,address=?,notes=?,whatsapp_number=? WHERE id=?').run(...values, number(p.id, 'id', 1))
+    else db.prepare('INSERT INTO customers(name,phone,email,address,notes,whatsapp_number,created_at) VALUES (?,?,?,?,?,?,?)').run(...values, now())
     audit(p.id ? 'Customer updated' : 'Customer created', values[0])
     return true
   })

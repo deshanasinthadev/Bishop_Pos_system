@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
-import { ArrowRight, Check, Copy, FileSpreadsheet, Plus, Search, ShieldCheck, Sparkles, X } from 'lucide-react'
-import type { Customer, Product, Quote, QuoteLine, Repair, Restock, Role, Row, SaleDetail, SearchHit } from './types'
+import { ArrowRight, CalendarClock, Check, Copy, FileSpreadsheet, MessageCircle, Plus, Search, ShieldCheck, Sparkles, X } from 'lucide-react'
+import type { Customer, CustomerProfile, Product, Quote, QuoteLine, Repair, Restock, Role, Row, SaleDetail, SearchHit } from './types'
 import { Badge, Empty, Field, Heading, InlineError, Modal, Output, Save, Select, Skeleton, Table, TextArea } from './ui'
 import { dateOnly, dateTime, formValues, manager, messageOf, money, str, today, useWork } from './ui-helpers'
 import { devices, methods } from './repair-options'
@@ -65,6 +65,7 @@ export function InvoiceDialog({ id, role, onClose, onChanged }: { id: number; ro
   const [sale, setSale] = useState<SaleDetail>()
   const [loadError, setLoadError] = useState('')
   const [returning, setReturning] = useState(false)
+  const [whatsAppNotice, setWhatsAppNotice] = useState('')
   const { error, busy, perform } = useWork()
   useEffect(() => {
     let alive = true
@@ -80,6 +81,19 @@ export function InvoiceDialog({ id, role, onClose, onChanged }: { id: number; ro
         { label: 'Unit price', cell: row => money(row.unit_price) },{ label: 'Discount', cell: row => money(row.discount) },{ label: 'Returned', cell: row => row.returned }]} />
       <div className="detail-totals"><span>Total <strong>{money(sale.netTotal)}</strong></span><span>Paid <strong>{money(sale.netPaid)}</strong></span><span>Balance <strong>{money(sale.netTotal-sale.netPaid)}</strong></span></div>
       <Output kind="invoice" id={sale.id} thermal />
+      <div className="actions invoice-actions">
+        <button className="button secondary" disabled={busy || !(sale.whatsapp_number || sale.phone)} onClick={() => void perform(async () => {
+          const result = await window.bishop.request<{ pdfPath: string }>('sales:whatsapp', { id: sale.id })
+          setWhatsAppNotice(`Invoice PDF saved to ${result.pdfPath}. WhatsApp is open — attach that PDF file to the chat.`)
+        })}><MessageCircle size={16} /> Share via WhatsApp</button>
+        <span className="muted">{(sale.whatsapp_number || sale.phone) ? 'Generates the PDF, then opens WhatsApp with a ready message.' : 'Add a customer phone number to use WhatsApp sharing.'}</span>
+      </div>
+      {whatsAppNotice && <p role="status" className="success-note">{whatsAppNotice}</p>}
+      {!!sale.warranties?.length && <><h3>Warranty records from this invoice</h3>
+        <Table rows={sale.warranties} columns={[{ label: 'Warranty ID', cell: row => str(row.warranty_code || 'WAR-' + str(row.id)) },
+          { label: 'Product', cell: row => [row.description || row.product_name || row.product, row.brand, row.model].filter(Boolean).join(' — ') },
+          { label: 'Serial', cell: row => str(row.serial_number || '—') },{ label: 'Qty', cell: row => str(row.quantity || 1) },
+          { label: 'Expires', cell: row => dateOnly(row.ends_on) },{ label: 'Status', cell: row => <Badge status={str(row.status || row.warranty_status || 'Active')} /> }]} /></>}
       {manager(role) && sale.items.some(item => item.quantity > item.returned) && <button className="button secondary" onClick={() => setReturning(!returning)}>{returning ? 'Cancel return' : 'Return an item'}</button>}
       {returning && <form className="feature-form" data-dirty onSubmit={event => {
         event.preventDefault(); const values = formValues(event)
@@ -95,6 +109,59 @@ export function InvoiceDialog({ id, role, onClose, onChanged }: { id: number; ro
       {sale.returns.length > 0 && <Table rows={sale.returns} columns={[{ label: 'Returned', cell: row => str(row.name) },{ label: 'Quantity', cell: row => str(row.quantity) },
         { label: 'Credit', cell: row => money(Number(row.amount_minor)/100) },{ label: 'Refund paid', cell: row => money(Number(row.refund_minor)/100) }]} />}
     </> : !loadError && <Skeleton />}
+  </Modal>
+}
+
+export function CustomerProfileDialog({ customer, onClose, onInvoice }: { customer: Customer; role: Role; onClose: () => void; onInvoice: (id: number) => void }) {
+  const [profile, setProfile] = useState<CustomerProfile>()
+  const [loadError, setLoadError] = useState('')
+  useEffect(() => {
+    let active = true
+    window.bishop.request<CustomerProfile>('customers:profile', { id: customer.id })
+      .then(value => { if (active) setProfile(value) }).catch(reason => { if (active) setLoadError(messageOf(reason)) })
+    return () => { active = false }
+  }, [customer.id])
+  const duration = (row: Row) => {
+    const parts = [Number(row.duration_months || 0) ? `${row.duration_months} mo.` : '', Number(row.duration_days || 0) ? `${row.duration_days} days` : '']
+    return parts.filter(Boolean).join(' + ') || '—'
+  }
+  const paymentRows = ((profile?.payments || []).concat(profile?.repairPayments || [])) as Row[]
+  return <Modal title={'Customer profile · ' + customer.name} onClose={onClose} wide>
+    <InlineError message={loadError} />
+    {!profile ? !loadError && <Skeleton /> : <>
+      <div className="detail-heading"><div><h3>{profile.customer.name}</h3><p>{profile.customer.phone || 'No phone'} · {profile.customer.whatsapp_number || profile.customer.phone || 'No WhatsApp'} · {profile.customer.address || 'No address'}</p></div>
+        <Badge status={profile.summary.outstanding > 0 ? 'Outstanding' : 'Paid'} /></div>
+      <div className="detail-totals profile-totals">
+        <span>Total purchases <strong>{profile.summary.purchases}</strong></span><span>Total spent <strong>{money(profile.summary.totalSpending)}</strong></span>
+        <span>Paid <strong>{money(profile.summary.totalPaid)}</strong></span><span>Outstanding <strong>{money(profile.summary.outstanding)}</strong></span>
+        <span>Active warranties <strong>{profile.summary.activeWarranties}</strong></span><span>Expired warranties <strong>{profile.summary.expiredWarranties}</strong></span>
+        <span>Under service / claims <strong>{profile.summary.serviceWarranties}</strong></span><span>Repairs <strong>{profile.summary.repairs}</strong></span>
+      </div>
+      <h3>Invoices</h3>
+      <Table rows={profile.invoices} empty="No purchases yet" columns={[{ label: 'Invoice', cell: row => <button className="text-button" onClick={() => onInvoice(Number(row.id))}>{str(row.invoice_no)}</button> },
+        { label: 'Date', cell: row => dateTime(row.created_at) },{ label: 'Total', cell: row => money(row.netTotal) },{ label: 'Paid', cell: row => money(row.netPaid) },
+        { label: 'Balance', cell: row => money(Number(row.netTotal) - Number(row.netPaid)) }]} />
+      <h3>Purchased products</h3>
+      <Table rows={profile.items} empty="No purchased products" columns={[{ label: 'Product', cell: row => [row.name, row.brand, row.model].filter(Boolean).join(' — ') },
+        { label: 'Invoice', cell: row => str(row.invoice_no) },{ label: 'Qty', cell: row => str(row.quantity) },
+        { label: 'Serials', cell: row => (Array.isArray(row.serialNumbers) ? row.serialNumbers.join(', ') : '') || str(row.warranty_serials || '—') },
+        { label: 'Warranty IDs', cell: row => str(row.warranty_codes || '—') },{ label: 'Amount', cell: row => money(Number(row.unit_price) * Number(row.quantity) - Number(row.discount)) }]} />
+      <h3>Warranties</h3>
+      <Table rows={profile.warranties} empty="No warranties" columns={[{ label: 'Warranty ID', cell: row => str(row.warranty_code || 'WAR-' + str(row.id)) },
+        { label: 'Product', cell: row => [row.description || row.product, row.brand, row.model].filter(Boolean).join(' — ') },
+        { label: 'Serial', cell: row => str(row.serial_number || '—') },{ label: 'Period', cell: row => duration(row) },
+        { label: 'Expires', cell: row => dateOnly(row.ends_on) },{ label: 'Status', cell: row => <Badge status={str(row.status || 'Active')} /> }]} />
+      <h3>Repair history</h3>
+      <Table rows={profile.repairs} empty="No repairs" columns={[{ label: 'Job', cell: row => str(row.job_no) },
+        { label: 'Device', cell: row => [row.device_type, row.brand, row.model, row.serial_number].filter(Boolean).join(' · ') },
+        { label: 'Status', cell: row => <Badge status={str(row.status)} /> },{ label: 'Total', cell: row => money(row.final_cost || row.estimated_cost) },
+        { label: 'Paid', cell: row => money(row.paid) },{ label: 'Date', cell: row => dateOnly(row.created_at) }]} />
+      <h3>Payments</h3>
+      <Table rows={paymentRows}
+        empty="No payments recorded" columns={[{ label: 'Source', cell: row => str(row.invoice_no || row.job_no) },
+          { label: 'Method', cell: row => str(row.method) },{ label: 'Amount', cell: row => money(Number(row.amount_minor ?? Math.round(Number(row.amount || 0) * 100)) / 100) },
+          { label: 'Date', cell: row => dateTime(row.created_at) }]} />
+    </>}
   </Modal>
 }
 
@@ -221,32 +288,61 @@ export function WarrantiesPage({ role }: { role: Role }) {
   const [query, setQuery] = useState('')
   const [selected, setSelected] = useState<Row & { claims: Row[] }>()
   const [creating, setCreating] = useState(false)
+  const [editing, setEditing] = useState(false)
   const [kind, setKind] = useState('Product')
+  const [statusFilter, setStatusFilter] = useState('')
+  const [from, setFrom] = useState('')
+  const [to, setTo] = useState('')
+  const [summary, setSummary] = useState<Row>()
   const { busy, error, perform } = useWork()
+  const loadSummary = useCallback(async () => setSummary(await window.bishop.request<Row>('warranties:summary')), [])
+  useEffect(() => { void perform(loadSummary) }, [loadSummary, perform])
   useEffect(() => {
     let active = true
     const timer = window.setTimeout(() => {
-      window.bishop.request<Row[]>('warranties:list', { search: query }).then(rows => { if (active) setList(rows) })
+      window.bishop.request<Row[]>('warranties:list', { search: query, status: statusFilter, from, to }).then(rows => { if (active) setList(rows) })
         .catch(reason => { if (active) void perform(async () => { throw reason }) })
     }, 140)
     return () => { active = false; window.clearTimeout(timer) }
-  }, [query, perform])
+  }, [query, statusFilter, from, to, perform])
+  const refreshSelected = async (id: number) => {
+    setSelected(await window.bishop.request('warranties:detail', { id }))
+    setList(await window.bishop.request('warranties:list', { search: query, status: statusFilter, from, to }))
+    await loadSummary()
+  }
+  const duration = (row: Row) => [Number(row.duration_months || 0) ? `${row.duration_months} mo.` : '', Number(row.duration_days || 0) ? `${row.duration_days} days` : ''].filter(Boolean).join(' + ') || '—'
   return <>
     <Heading title="Warranty Management" description="Look up device and part coverage, print certificates and record warranty claims."
       action={manager(role) && <button className="button primary" onClick={() => setCreating(true)}><Plus size={17} /> Register warranty</button>} />
-    <div className="page-tools"><Field label="Find coverage" value={query} onChange={event => setQuery(event.target.value)} placeholder="Customer, product, invoice or job" /></div>
+    {summary && <div className="detail-totals warranty-summary">
+      <span><CalendarClock size={15} /> Active <strong>{str(summary.active)}</strong></span><span>Expiring in 30 days <strong>{str(summary.expiringSoon)}</strong></span>
+      <span>Expired <strong>{str(summary.expired)}</strong></span><span>Under service <strong>{str(summary.underService)}</strong></span>
+      <span>Claims open <strong>{str(summary.claims)}</strong></span><span>Total <strong>{str(summary.total)}</strong></span></div>}
+    <div className="page-tools">
+      <Field label="Find coverage" value={query} onChange={event => setQuery(event.target.value)} placeholder="Phone, name, serial, warranty ID, invoice or job" />
+      <Select label="Status" name="status" value={statusFilter} onChange={setStatusFilter} options={[{ value: '', label: 'All statuses' }, 'Active', 'Expired', 'No Warranty', 'Under Service', 'Warranty Claim']} />
+      <Field label="Expires from" type="date" value={from} onChange={event => setFrom(event.target.value)} />
+      <Field label="Expires to" type="date" value={to} min={from} onChange={event => setTo(event.target.value)} /></div>
     <InlineError message={error} />
     <Table rows={list} empty="No matching warranties" columns={[
-      { label: 'Coverage', cell: row => <button className="text-button" onClick={() => void perform(async () => setSelected(await window.bishop.request('warranties:detail', { id: row.id })))}>{str(row.description)}</button> },
-      { label: 'Type', cell: row => str(row.kind) },{ label: 'Customer', cell: row => str(row.customer || 'Walk-in') },
-      { label: 'Source', cell: row => str(row.invoice_no || row.job_no) },{ label: 'Expires', cell: row => dateOnly(row.ends_on) },{ label: 'Status', cell: row => <Badge status={str(row.status)} /> }
+      { label: 'Warranty ID', cell: row => <button className="text-button" onClick={() => void perform(async () => { setSelected(await window.bishop.request('warranties:detail', { id: row.id })); setEditing(false) })}>{str(row.warranty_code || 'WAR-' + str(row.id))}</button> },
+      { label: 'Product / coverage', cell: row => <strong>{[row.description || row.product, row.brand, row.model].filter(Boolean).join(' — ')}</strong> },
+      { label: 'Serial', cell: row => str(row.serial_number || '—') },{ label: 'Type', cell: row => str(row.kind) },
+      { label: 'Customer', cell: row => str(row.customer || 'Walk-in') },{ label: 'Phone', cell: row => str(row.whatsapp_number || row.phone || '—') },
+      { label: 'Source', cell: row => str(row.invoice_no || row.job_no) },{ label: 'Period', cell: row => duration(row) },
+      { label: 'Expires', cell: row => dateOnly(row.ends_on) },{ label: 'Status', cell: row => <Badge status={str(row.status)} /> }
     ]} />
+    {!!summary?.expiring && Array.isArray(summary.expiring) && (summary.expiring as Row[]).length > 0 && <><h3>Expiring soon</h3>
+      <Table rows={summary.expiring as Row[]} empty="No warranties expiring soon" columns={[{ label: 'Warranty ID', cell: row => str(row.warranty_code || 'WAR-' + str(row.id)) },
+        { label: 'Customer', cell: row => str(row.customer || 'Walk-in') },{ label: 'Product', cell: row => str(row.description || row.product) },
+        { label: 'Serial', cell: row => str(row.serial_number || '—') },{ label: 'Expires', cell: row => dateOnly(row.ends_on) }]} /></>}
     {creating && <Modal title="Register warranty" onClose={() => setCreating(false)}>
       <form className="feature-form" data-dirty onSubmit={event => {
         event.preventDefault(); const values = formValues(event)
         void perform(async () => {
           const id = await window.bishop.request<number>('warranties:create', values)
-          setList(await window.bishop.request('warranties:list', { search: query }))
+          setList(await window.bishop.request('warranties:list', { search: query, status: statusFilter, from, to }))
+          await loadSummary()
           setSelected(await window.bishop.request('warranties:detail', { id })); setCreating(false)
         })
       }}><Select label="Coverage type" name="kind" options={['Product','Repair','Spare part']} value={kind} onChange={setKind} />
@@ -255,20 +351,51 @@ export function WarrantiesPage({ role }: { role: Role }) {
         <div className="form-grid"><Field label="Start date" name="startsOn" type="date" defaultValue={today()} required />
           <Field label="Expiry date" name="endsOn" type="date" required /></div>
         <Field label="Coverage description" name="description" />
+        <Field label="Serial number (optional)" name="serialNumber" />
+        <Select label="Warranty type" name="warrantyType" defaultValue="Shop Warranty" options={['Parts & Labour', 'Parts Only', 'Labour Only', 'Manufacturer Warranty', 'Shop Warranty', 'Repair Workmanship']} />
+        <TextArea label="Warranty terms" name="terms" />
         <InlineError message={error} /><Save busy={busy}>Register warranty</Save>
       </form>
     </Modal>}
     {selected && !creating && <Modal title={'Warranty · ' + str(selected.description)} onClose={() => setSelected(undefined)} wide>
       <InlineError message={error} />
-      <dl className="details-grid"><div><dt>Customer</dt><dd>{str(selected.customer || 'Walk-in')}</dd></div><div><dt>Linked record</dt><dd>{str(selected.invoice_no || selected.job_no)}</dd></div>
+      <dl className="details-grid"><div><dt>Warranty ID</dt><dd>{str(selected.warranty_code || 'WAR-' + str(selected.id))}</dd></div>
+        <div><dt>Customer</dt><dd>{str(selected.customer || 'Walk-in')} · {str(selected.whatsapp_number || selected.phone || '—')}</dd></div>
+        <div><dt>Linked record</dt><dd>{str(selected.invoice_no || selected.job_no)}</dd></div>
+        <div><dt>Product</dt><dd>{[selected.product || selected.description, selected.brand, selected.model].filter(Boolean).join(' — ')}</dd></div>
+        <div><dt>Serial</dt><dd>{str(selected.serial_number || '—')}</dd></div><div><dt>Quantity</dt><dd>{str(selected.quantity || 1)}</dd></div>
+        <div><dt>Type</dt><dd>{str(selected.warranty_type || 'Shop Warranty')} · {duration(selected)}</dd></div>
+        <div><dt>Status</dt><dd><Badge status={str(selected.status || selected.warranty_status || 'Active')} /></dd></div>
         <div><dt>Starts</dt><dd>{dateOnly(selected.starts_on)}</dd></div><div><dt>Expires</dt><dd>{dateOnly(selected.ends_on)}</dd></div></dl>
+      {!!selected.terms && <div className="terms-box"><strong>Warranty terms</strong><p>{str(selected.terms)}</p></div>}
       <Output kind="warranty" id={Number(selected.id)} />
+      {manager(role) && <button className="button secondary" onClick={() => setEditing(!editing)}>{editing ? 'Cancel warranty edit' : 'Edit warranty details'}</button>}
+      {manager(role) && editing && <form className="feature-form" data-dirty onSubmit={event => {
+        event.preventDefault(); const values = formValues(event)
+        void perform(async () => { await window.bishop.request('warranties:update', { ...values, id: selected.id }); setEditing(false); await refreshSelected(Number(selected.id)) })
+      }}><div className="form-grid">
+        <Field label="Serial number" name="serialNumber" defaultValue={str(selected.serial_number)} />
+        <Select label="Stored status" name="status" defaultValue={str(selected.warranty_status || 'Active')} options={['Active', 'Expired', 'No Warranty', 'Under Service', 'Warranty Claim']} />
+        <Field label="Start date" name="startsOn" type="date" defaultValue={str(selected.starts_on)} required />
+        <Field label="Expiry date" name="endsOn" type="date" defaultValue={str(selected.ends_on)} required />
+        <Select label="Warranty type" name="warrantyType" defaultValue={str(selected.warranty_type || 'Shop Warranty')} options={['Parts & Labour', 'Parts Only', 'Labour Only', 'Manufacturer Warranty', 'Shop Warranty', 'Repair Workmanship', 'No Warranty']} />
+        <Field label="Reason for change" name="reason" /></div>
+        <TextArea label="Warranty terms" name="terms" value={str(selected.terms)} />
+        <Save busy={busy}>Save warranty changes</Save></form>}
       <Table rows={selected.claims} empty="No warranty claims" columns={[{ label: 'Claim', cell: row => str(row.notes) },{ label: 'Replacement', cell: row => str(row.replacement) },
-        { label: 'Repair job', cell: row => str(row.job_no) },{ label: 'Date', cell: row => dateTime(row.created_at) }]} />
+        { label: 'Repair job', cell: row => str(row.job_no) },{ label: 'Repair status', cell: row => str(row.repair_status || '—') },
+        { label: 'Claim status', cell: row => role === 'cashier' ? <Badge status={str(row.status || 'Open')} /> : <form className="claim-status-form" onSubmit={event => {
+          event.preventDefault(); const values = formValues(event)
+          void perform(async () => { await window.bishop.request('warranties:claimStatus', { id: row.id, status: values.status }); await refreshSelected(Number(selected.id)) })
+        }}><select name="status" aria-label="Claim status" defaultValue={str(row.status || 'Open')}><option>Open</option><option>In Service</option><option>Resolved</option><option>Rejected</option></select><button className="button secondary" disabled={busy}>Update</button></form> },
+        { label: 'Date', cell: row => dateTime(row.created_at) }]} />
+      {Array.isArray(selected.auditLogs) && (selected.auditLogs as Row[]).length > 0 && <><h3>Warranty audit history</h3>
+        <Table rows={selected.auditLogs as Row[]} columns={[{ label: 'Date', cell: row => dateTime(row.created_at) },{ label: 'Action', cell: row => str(row.action) },
+          { label: 'Details', cell: row => str(row.details) },{ label: 'User', cell: row => str(row.user || 'System') }]} /></>}
       {role !== 'cashier' && str(selected.starts_on) <= today() && str(selected.ends_on) >= today() && <form className="feature-form" data-dirty onSubmit={event => {
         event.preventDefault(); const form = event.currentTarget; const values = formValues(event)
         void perform(async () => { await window.bishop.request('warranties:claim', { ...values, id: selected.id, createJob: values.createJob === 'on' })
-          setSelected(await window.bishop.request('warranties:detail', { id: selected.id })); form.reset() })
+          form.reset(); await refreshSelected(Number(selected.id)) })
       }}><TextArea label="Claim details" name="notes" required /><Field label="Replacement details" name="replacement" />
         <label className="checkbox-field"><input type="checkbox" name="createJob" /> Open a warranty repair job</label><Save busy={busy}>Record claim</Save></form>}
     </Modal>}

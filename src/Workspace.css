@@ -272,3 +272,28 @@ button, a, input, select, textarea, summary { outline-offset: 3px; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
 }
+
+/* Smart sales & warranty upgrade */
+.pos-customer { display: grid; gap: 8px; margin-top: 12px; }
+.customer-hint { margin: 0; padding: 8px 10px; border-radius: 8px; background: #eff6ff; color: #1d4ed8; font-size: 10px; line-height: 1.5; }
+.new-customer-box { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 7px; padding: 9px; border: 1px dashed #93c5fd; border-radius: 8px; background: #f8fbff; font-size: 10px; }
+.new-customer-box input { min-height: 31px; border: 1px solid #dbeafe; border-radius: 6px; padding: 0 8px; }
+.line-warranty { margin-top: 7px; color: #2563eb; font-size: 9px; }
+.line-warranty summary { cursor: pointer; font-weight: 650; }
+.line-warranty-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; margin-top: 6px; }
+.line-warranty-grid label, .line-serial { display: flex; flex-direction: column; gap: 3px; color: #64748b; }
+.line-warranty-grid input, .line-warranty-grid select, .line-serial input { width: 100%; min-height: 24px; border: 1px solid #e2e8f0; border-radius: 5px; padding: 0 6px; color: #334155; background: #fff; font-size: 9px; }
+.line-serial { margin-top: 5px; }
+.cart-lines { max-height: 340px; }
+.success-note { padding: 10px 12px; border: 1px solid #bbf7d0; border-radius: 8px; background: #f0fdf4; color: #15803d; font-size: 11px; line-height: 1.55; overflow-wrap: anywhere; }
+.invoice-actions { align-items: center; margin: 10px 0; }
+.invoice-actions .muted { font-size: 10px; }
+.warranty-summary { margin-bottom: 14px; }
+.warranty-summary span { display: inline-flex; align-items: center; gap: 5px; }
+.terms-box { margin: 12px 0; padding: 11px 13px; border: 1px solid #bfdbfe; border-radius: 9px; background: #eff6ff; color: #334155; font-size: 11px; line-height: 1.6; }
+.terms-box p { margin: 5px 0 0; white-space: pre-wrap; }
+.claim-status-form { display: flex; gap: 6px; align-items: center; }
+.claim-status-form select { min-height: 30px; border: 1px solid #dbeafe; border-radius: 6px; background: #fff; }
+.profile-totals { flex-wrap: wrap; }
+.dashboard-warranty-totals { margin-bottom: 10px; }
+.warranty-alert-panel h3 { margin: 13px 0 7px; font-size: 12px; color: #334155; }

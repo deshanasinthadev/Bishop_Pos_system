@@ -43,6 +43,21 @@ const addMonths = (day, months) => {
   date.setUTCDate(Math.min(desiredDay, lastDay))
   return date.toISOString().slice(0, 10)
 }
+const addDays = (day, days) => {
+  const date = new Date(day + 'T00:00:00Z')
+  date.setUTCDate(date.getUTCDate() + Number(days || 0))
+  return date.toISOString().slice(0, 10)
+}
+const warrantyExpiry = (day, months = 0, days = 0) => addDays(addMonths(day, Number(months || 0)), Number(days || 0))
+const phoneKey = value => {
+  const digits = String(value ?? '').replace(/\D/g, '')
+  if (!digits) return ''
+  if (digits.startsWith('94') && digits.length >= 11) return '0' + digits.slice(2)
+  if (digits.length === 9 && !digits.startsWith('0')) return '0' + digits
+  return digits
+}
+const DEFAULT_WARRANTY_TERMS = 'Covers manufacturing defects under normal use. Physical damage, liquid damage, misuse, unauthorized opening or repair, and consumable wear are excluded. Please retain this invoice for every warranty claim.'
+const WARRANTY_TYPES = ['Parts & Labour', 'Parts Only', 'Labour Only', 'Manufacturer Warranty', 'Shop Warranty', 'Repair Workmanship', 'No Warranty']
 const reference = prefix => `${prefix}-${crypto.randomBytes(6).toString('hex').toUpperCase()}`
 const manage = ['owner', 'admin']
 const service = [...manage, 'technician']
@@ -63,7 +78,7 @@ function registerExtensions(context) {
     run('INSERT INTO stock_movements(product_id,quantity_delta,reason,reference,created_at) VALUES (?,?,?,?,?)',
       productId, delta, reason, ref, now())
   }
-  const api = { ...context, run, tx, required, movement, minor, integer, paymentMethod, localDay, checkedDate, addMonths, reference, manage, service, sales, staff }
+  const api = { ...context, run, tx, required, movement, minor, integer, paymentMethod, localDay, checkedDate, addMonths, addDays, warrantyExpiry, phoneKey, DEFAULT_WARRANTY_TERMS, WARRANTY_TYPES, reference, manage, service, sales, staff }
   const repairs = registerRepairs(api)
   const commerce = registerCommerce({ ...api, ...repairs })
   const insights = registerInsights({ ...api, ...repairs, ...commerce })
@@ -79,4 +94,4 @@ function registerExtensions(context) {
   }))
 }
 
-module.exports = { registerExtensions, minor, paymentMethod, imageData, localDay, addMonths }
+module.exports = { registerExtensions, minor, paymentMethod, imageData, localDay, addMonths, addDays, warrantyExpiry, phoneKey, DEFAULT_WARRANTY_TERMS, WARRANTY_TYPES }
