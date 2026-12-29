@@ -1,9 +1,10 @@
 import { useEffect, useEffectEvent, useRef, useState, type InputHTMLAttributes } from 'react'
-import { ArrowLeft, ArrowRight, Delete, Eye, EyeOff, KeyRound, LockKeyhole, Mail, Store } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Delete, Eye, EyeOff, KeyRound, LockKeyhole, Mail } from 'lucide-react'
 import type { AuthStatus, SignInChallenge, User } from './types'
 import { Field, InlineError, Save } from './ui'
 import { formValues, str, useWork } from './ui-helpers'
 import './Auth.css'
+import bishopLogo from './assets/bishop-logo.png'
 
 export function SecretField({ label, ...props }: InputHTMLAttributes<HTMLInputElement> & { label: string }) {
   const [visible, setVisible] = useState(false)
@@ -140,8 +141,8 @@ export function AuthScreen({ config, challenge, onSignedIn, onSignOut }: {
 
   return <div className="auth-page">
     <aside className="auth-branding">
-      <div className="auth-brand-header"><div className="brand-mark"><Store size={22} /></div><div><strong>BISHOP POS</strong><small>Bishop Technologies</small></div></div>
-      <div className="auth-brand-copy"><div className="auth-brand-icon" aria-hidden="true"><Store size={40} strokeWidth={1.35} /></div>
+      <div className="auth-brand-header"><img className="brand-logo-img" src={bishopLogo} alt="Bishop Technologies logo" /><div><strong>BISHOP POS</strong><small>Bishop Technologies</small></div></div>
+      <div className="auth-brand-copy"><div className="auth-brand-icon" aria-hidden="true"><img src={bishopLogo} alt="" /></div>
         <h2>Your shop, in one workspace.</h2><p>Point of sale, inventory and repairs.</p>
       </div>
     </aside>

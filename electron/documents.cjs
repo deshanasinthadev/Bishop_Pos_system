@@ -18,6 +18,10 @@ const durationText = warranty => {
   if (Number(warranty.duration_days || warranty.warranty_days || 0)) parts.push(`${warranty.duration_days || warranty.warranty_days} day${Number(warranty.duration_days || warranty.warranty_days) === 1 ? '' : 's'}`)
   return parts.join(' + ') || 'No fixed duration'
 }
+const logoDataUrl = (() => {
+  try { return 'data:image/png;base64,' + fs.readFileSync(path.join(__dirname, 'assets', 'bishop-logo.png')).toString('base64') }
+  catch { return '' }
+})()
 const qrImage = async text => {
   try {
     const buffer = await require('bwip-js').toBuffer({ bcid: 'qrcode', text: String(text).slice(0, 900), scale: 4, includetext: false })
@@ -61,9 +65,19 @@ function registerDocuments(api) {
       }
       title = mode === 'thermal' ? 'Sales receipt' : 'Sales invoice'
       reference = sale.invoice_no
-      line('Invoice', sale.invoice_no)
-      line('Customer', [sale.customer || 'Walk-in customer', sale.whatsapp_number || sale.phone].filter(Boolean).join(' · '))
-      line('Issued', date(sale.created_at))
+      const customerContact = sale.whatsapp_number || sale.phone
+      sections.push(`<div class="doc-meta">
+        <div class="doc-customer"><span class="meta-label">Billed to</span>
+          <strong>${escape(sale.customer || 'Walk-in customer')}</strong>
+          ${customerContact ? `<span>${escape(customerContact)}</span>` : ''}
+          ${sale.address ? `<span>${escape(sale.address)}</span>` : ''}
+        </div>
+        <div class="doc-titleblock"><h2 class="doc-title">${escape(title)}</h2>
+          <dl>
+            <div><dt>Invoice No</dt><dd>${escape(sale.invoice_no)}</dd></div>
+            <div><dt>Date</dt><dd>${escape(date(sale.created_at))}</dd></div>
+            <div><dt>Payment</dt><dd>${escape(sale.payment_method || '—')}</dd></div>
+          </dl></div></div>`)
       table(['Item', 'Serial number', 'Qty', 'Unit price', 'Discount', 'Amount'], sale.items.map(item => {
         const linked = warrantiesByItem.get(item.id) || []
         const serials = linked.map(warranty => warranty.serial_number).filter(Boolean)
@@ -72,15 +86,24 @@ function registerDocuments(api) {
           (serials.length ? serials : itemSerials).join(', ') || '—', item.quantity, currency(item.unit_price), currency(item.discount),
           currency(Math.round(Number(item.unit_price || 0)*100) * Number(item.quantity || 0)/100 - Number(item.discount || 0))]
       }))
-      line('Subtotal', currency(sale.subtotal))
-      line('Invoice discount', currency(sale.discount))
-      line('Service charge', currency(sale.service_charge))
       if (sale.returns?.length) table(['Returned item', 'Qty', 'Credit', 'Refund'], sale.returns.map(item => [item.name, item.quantity, currency(item.amount_minor/100), currency(item.refund_minor/100)]))
-      if (sale.payments?.length) table(['Payment method', 'Amount', 'Date'], sale.payments.map(payment => [payment.method, currency(payment.amount), date(payment.created_at)]))
-      line('Total', currency(sale.netTotal))
-      line('Paid', currency(sale.netPaid))
-      line('Balance', currency(sale.netTotal-sale.netPaid))
-      line('Payment', sale.payment_method)
+      sections.push(`<div class="totals-wrap">
+        <div class="payment-info"><span class="meta-label">Payment information</span>
+          ${(sale.payments || []).map(payment => `<span><strong>${escape(payment.method)}</strong> · ${escape(currency(payment.amount))} <small>(${escape(date(payment.created_at))})</small></span>`).join('') ||
+            `<span>Payment method: <strong>${escape(sale.payment_method || '—')}</strong></span>`}
+          <span class="payment-note">We accept Cash, Card and Bank transfer.</span>
+        </div>
+        <div class="totals-box">
+          <div><span>Subtotal</span><strong>${escape(currency(sale.subtotal))}</strong></div>
+          ${Number(sale.discount) > 0 ? `<div><span>Invoice discount</span><strong>− ${escape(currency(sale.discount))}</strong></div>` : ''}
+          ${Number(sale.service_charge) > 0 ? `<div><span>Service charge</span><strong>${escape(currency(sale.service_charge))}</strong></div>` : ''}
+          <div class="grand-total"><span>Grand total</span><strong>${escape(currency(sale.netTotal))}</strong></div>
+          <div><span>Paid</span><strong>${escape(currency(sale.netPaid))}</strong></div>
+          <div class="balance-row"><span>Balance due</span><strong>${escape(currency(sale.netTotal-sale.netPaid))}</strong></div>
+        </div></div>`)
+      sections.push(`<div class="thankyou"><h3>Thank you for your business!</h3>
+        <p>Please keep this invoice safe — it is your warranty record for eligible items. For any repair or warranty claim, mention your invoice number or phone number when you visit us.</p></div>`)
+      if (sale.cashier_name || sale.served_by) line('Sales assistant', sale.cashier_name || sale.served_by)
       if (warranties.length) {
         heading('Warranty details')
         table(['Warranty ID', 'Product', 'Serial', 'Qty', 'Warranty period', 'Start', 'Expiry', 'Status'], warranties.map(warranty => [
@@ -108,7 +131,7 @@ function registerDocuments(api) {
       line('Status', quote.status)
       table(['Item', 'Qty', 'Unit price', 'Amount'], selected.lines.map(item => [item.description, item.quantity, currency(item.unitMinor/100), currency(item.quantity*item.unitMinor/100)]))
       line('Discount', currency(selected.discount_minor/100))
-      line('Total', currency(selected.total_minor/100))
+      sections.push(`<div class="totals-wrap"><div></div><div class="totals-box"><div class="grand-total"><span>Quotation total</span><strong>${escape(currency(selected.total_minor/100))}</strong></div></div></div>`)
       if (selected.estimated_days) line('Estimated completion', selected.estimated_days + (selected.estimated_days === 1 ? ' day' : ' days'))
       if (selected.warranty_months) line('Repair warranty', selected.warranty_months + (selected.warranty_months === 1 ? ' month' : ' months') + ' workmanship warranty')
       if (selected.notes) line('Notes', selected.notes)
@@ -259,23 +282,66 @@ function registerDocuments(api) {
     const { BrowserWindow } = require('electron')
     const win = new BrowserWindow({ show: false, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, javascript: false } })
     try {
+      const contactBlock = (label, value) => value ? `<div class="contact-item"><span>${escape(label)}</span><strong>${escape(value)}</strong></div>` : ''
       const header = thermal
-        ? `<h1>${escape(business.businessName)}</h1>`
-        : `<div class="brand-band"><div><h1>${escape(business.businessName)}</h1><p>${escape(business.businessTagline)}</p></div><div class="brand-contact"><strong>${escape(business.phone)}</strong>${business.email ? `<span>${escape(business.email)}</span>` : ''}</div></div>`
+        ? `${logoDataUrl ? `<img class="thermal-logo" src="${logoDataUrl}" alt="">` : ''}<h1>${escape(business.businessName)}</h1>`
+        : `<div class="brand-band"><div class="brand-left">${logoDataUrl ? `<span class="logo-tile"><img src="${logoDataUrl}" alt="Bishop Technologies logo"></span>` : ''}<div><h1>${escape(business.businessName)}</h1><p>${escape(business.businessTagline)}</p></div></div><div class="brand-contacts">${contactBlock('Phone', business.phone)}${contactBlock('WhatsApp', business.whatsapp)}${contactBlock('Email', business.email)}${contactBlock('Address', business.address)}</div><div class="band-wave"></div></div>`
       const html = `<!doctype html><html><head><meta charset="utf-8"><title>${escape(title)}</title><style>
         @page{margin:${thermal ? '3mm' : '13mm'}}body{font: ${thermal ? 10 : 13}px Arial,sans-serif;color:#0f172a;margin:0}
         body.a4{background:#fff}h1{font-size:${thermal ? 16 : 25}px;margin:0 0 6px}h2{font-size:${thermal ? 13 : 17}px;margin:14px 0 8px;color:#172554}
+        body.a4 tbody tr:nth-child(even){background:#f4f7fd}body.a4 td{padding-top:${thermal ? 3 : 9}px;padding-bottom:${thermal ? 3 : 9}px}
         h3{font-size:14px;margin:12px 0 6px;color:#3730a3}p{margin:7px 0;white-space:pre-wrap}table{border-collapse:collapse;width:100%;margin:12px 0;overflow:hidden;border-radius:8px}
         th,td{text-align:left;border-bottom:1px solid #dbeafe;padding:${thermal ? 3 : 7}px;overflow-wrap:anywhere}
         body.a4 th{background:linear-gradient(90deg,#0b1e4b,#1d4ed8 55%,#7c3aed);color:#fff}body.a4 td{color:#1e293b}
-        tr{break-inside:avoid}img{max-width:100%}footer{margin-top:18px;border-top:2px solid #2563eb;padding-top:9px;color:#475569}
-        .brand-band{display:flex;justify-content:space-between;gap:18px;align-items:flex-end;padding:18px 20px;border-radius:12px;color:#fff;background:linear-gradient(120deg,#081736,#164e9e 52%,#6d28d9);margin-bottom:18px}
-        .brand-band h1{color:#fff;margin:0}.brand-band p{margin:5px 0 0;color:#dbeafe}.brand-contact{display:flex;flex-direction:column;align-items:flex-end;gap:3px;font-size:12px}
+        tr{break-inside:avoid}img{max-width:100%}footer{margin-top:22px;border-top:3px solid transparent;border-image:linear-gradient(90deg,#164e9e,#6d28d9) 1;padding-top:10px;color:#475569;display:flex;gap:12px;align-items:center;font-size:11px}
+        .footer-logo{width:44px;height:44px;object-fit:contain;flex:0 0 auto}
+        .brand-band{position:relative;display:flex;justify-content:space-between;gap:18px;align-items:flex-start;padding:22px 24px 30px;border-radius:0 0 22px 22px;color:#fff;background:linear-gradient(115deg,#050f2b,#0b1e4b 42%,#164e9e 75%,#4c1d95);margin:0 -4px 20px;overflow:hidden}
+        .brand-left{display:flex;gap:14px;align-items:center;position:relative;z-index:1}
+        .logo-tile{display:grid;place-items:center;width:84px;height:84px;border-radius:18px;background:#fff;padding:8px;box-shadow:0 10px 24px rgba(0,0,0,.35);flex:0 0 auto}
+        .logo-tile img{width:100%;height:100%;object-fit:contain}
+        .brand-band h1{color:#fff;margin:0;font-size:27px;letter-spacing:.02em}
+        .brand-band p{margin:5px 0 0;color:#bfdbfe;font-size:12px}
+        .brand-contacts{display:flex;gap:22px;position:relative;z-index:1}
+        .contact-item{display:flex;flex-direction:column;gap:2px;max-width:190px}
+        .contact-item span{color:#93c5fd;font-size:9px;text-transform:uppercase;letter-spacing:.14em}
+        .contact-item strong{color:#fff;font-size:12px;font-weight:600;overflow-wrap:anywhere}
+        .band-wave{position:absolute;left:-10%;right:-10%;bottom:-34px;height:64px;border-radius:50%;background:linear-gradient(90deg,#ffffff00,#7c3aed55 45%,#2563eb66);transform:rotate(-1.2deg)}
+        .thermal-logo{width:110px;height:110px;object-fit:contain;display:block;margin:0 auto 4px;filter:grayscale(1) contrast(1.15)}
+        .doc-meta{display:flex;justify-content:space-between;gap:24px;align-items:flex-start;margin:4px 0 18px}
+        .doc-customer{display:flex;flex-direction:column;gap:3px;color:#334155;max-width:55%}
+        .doc-customer strong{font-size:17px;color:#0f172a;text-transform:uppercase;letter-spacing:.02em}
+        .doc-customer span{font-size:12px}
+        .meta-label{color:#2563eb;font-size:10px;font-weight:700;letter-spacing:.18em;text-transform:uppercase;margin-bottom:4px}
+        .doc-titleblock{text-align:right}
+        .doc-title{font-size:34px;letter-spacing:.28em;color:#0b1e4b;margin:0 0 8px;font-weight:800}
+        .doc-titleblock dl{margin:0;display:grid;gap:3px;font-size:12px}
+        .doc-titleblock dl div{display:flex;justify-content:flex-end;gap:10px}
+        .doc-titleblock dt{color:#64748b}.doc-titleblock dd{margin:0;font-weight:700;color:#0f172a;min-width:130px}
+        .totals-wrap{display:flex;justify-content:space-between;gap:28px;margin:16px 0 6px;align-items:flex-start}
+        .payment-info{display:flex;flex-direction:column;gap:4px;font-size:12px;color:#334155;max-width:46%}
+        .payment-info .payment-note{color:#94a3b8;font-size:11px;margin-top:6px}
+        .totals-box{width:320px;font-size:13px}
+        .totals-box>div{display:flex;justify-content:space-between;gap:16px;padding:5px 2px;color:#334155}
+        .totals-box .grand-total{background:linear-gradient(90deg,#164e9e,#6d28d9);color:#fff;border-radius:8px;padding:10px 12px;margin:8px 0;font-size:15px}
+        .totals-box .grand-total strong{font-size:17px}
+        .totals-box .balance-row{border-top:2px solid #0b1e4b;font-weight:700;color:#0b1e4b}
+        .thankyou{margin-top:20px}
+        .thankyou h3{color:#0b1e4b;font-size:16px;margin:0 0 4px}
+        .thankyou p{color:#64748b;font-size:11px;max-width:640px;margin:0}
+        body.thermal .doc-title{font-size:15px;letter-spacing:.08em}
+        body.thermal .doc-meta{flex-direction:column;gap:6px}
+        body.thermal .doc-customer{max-width:100%}
+        body.thermal .doc-titleblock{text-align:left}
+        body.thermal .doc-titleblock dl div{justify-content:flex-start}
+        body.thermal .totals-wrap{flex-direction:column;gap:8px}
+        body.thermal .totals-box{width:100%}
+        body.thermal .payment-info{max-width:100%}
+        body.thermal .thankyou h3{font-size:12px}
         .terms{border:1px solid #bfdbfe;background:#eff6ff;border-radius:10px;padding:10px 14px;margin:14px 0}.qr-block{text-align:center;border:1px solid #ddd6fe;background:#f5f3ff;border-radius:10px;padding:12px;margin:14px 0}
         .photo-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}.photo-grid figure{margin:0}.photo-grid img{width:100%;height:180px;object-fit:cover;border-radius:8px;border:1px solid #cbd5e1}.photo-grid figcaption{font-size:11px;color:#475569;margin-top:3px}
         .qr-code{width:150px;height:150px}.qr-block p{color:#475569;font-size:11px}
         </style></head><body class="${thermal ? 'thermal' : 'a4'}">${header}<h2>${escape(title)}</h2><p>${escape(reference)}</p>
-        ${sections.join('')}<footer><strong>${escape(business.businessName)}</strong> · ${escape(business.phone)}${business.address ? ' · ' + escape(business.address) : ''}<br>${escape(business.invoiceFooter || '')}</footer></body></html>`
+        ${sections.join('')}<footer>${logoDataUrl && !thermal ? `<img class="footer-logo" src="${logoDataUrl}" alt="">` : ''}<div><strong>${escape(business.businessName)}</strong> · ${escape(business.phone)}${business.whatsapp ? ' · WhatsApp ' + escape(business.whatsapp) : ''}${business.address ? ' · ' + escape(business.address) : ''}<br>${escape(business.invoiceFooter || '')}</div></footer></body></html>`
       await win.loadURL('data:text/html;charset=UTF-8,' + encodeURIComponent(html))
       if (mode === 'pdf') atomicWrite(destination, await win.webContents.printToPDF({ pageSize: 'A4', printBackground: true }))
       else {

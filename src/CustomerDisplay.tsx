@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { CheckCircle2, CreditCard, ShoppingBag, Store, Wrench, Cpu, Smartphone, Package } from 'lucide-react'
+import { CheckCircle2, CreditCard, ShoppingBag, Wrench, Cpu, Smartphone, Package } from 'lucide-react'
+import bishopLogo from './assets/bishop-logo.png'
 import type { CustomerDisplayState } from './types'
 import { money } from './ui-helpers'
 
@@ -52,7 +53,7 @@ export function CustomerDisplay({ preview = false }: { preview?: boolean }) {
   const itemCount = state.items.reduce((sum, item) => sum + Number(item.quantity || 0), 0)
   return <div className="customer-display" role="status" aria-label="Customer display">
     <header className="cd-header">
-      <div className="cd-brand"><span className="cd-logo"><Store size={30} /></span>
+      <div className="cd-brand"><span className="cd-logo"><img src={bishopLogo} alt="Bishop Technologies logo" /></span>
         <div><strong>{branding.name || 'Bishop Technologies'}</strong><small>{branding.tagline}</small></div></div>
       <div className="cd-clock"><strong>{now.toLocaleTimeString('en-LK', { hour: '2-digit', minute: '2-digit' })}</strong>
         <small>{now.toLocaleDateString('en-LK', { weekday: 'long', day: 'numeric', month: 'long' })}</small></div>

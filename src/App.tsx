@@ -4,7 +4,7 @@ import {
   Barcode, Check, ChevronDown, ChevronLeft, ChevronRight, CircleDollarSign, ClipboardCheck, ClipboardList,
   CreditCard, Database, FileClock, FileSpreadsheet, FileText, HardDrive, LayoutDashboard, LockKeyhole, LogOut,
   Menu, Monitor, MonitorSmartphone, Package, Plus, Search, Settings, ShieldCheck, ShoppingBag, BriefcaseBusiness,
-  ShoppingCart, Smartphone, Store, Tags, Truck, Users, Wrench, X, Zap
+  ShoppingCart, Smartphone, Tags, Truck, Users, Wrench, X, Zap
 } from 'lucide-react'
 import type { AccountSecurity, AuthStatus, Customer, CustomerDisplayState, CustomerProfile, FeaturePage, HardwareSettings, Product, Repair, Role, Sale, SearchHit, SignInChallenge, Summary, User } from './types'
 import { AuthScreen } from './Auth'
@@ -15,6 +15,7 @@ import { devices, methods, photoCategories, priorities, repairCategories, repair
 import { Badge, Field, InlineError, Modal, Output, Save, Select, Table } from './ui'
 import { dateTime, formValues, manager, messageOf, money, readPhoto, today, useWork } from './ui-helpers'
 import Dashboard from './Dashboard'
+import bishopLogo from './assets/bishop-logo.png'
 
 type PageId = 'dashboard' | 'pos' | 'sales' | 'computer' | 'mobile' | 'other' | 'purchases' | 'repairs' | 'customers' | 'suppliers' | 'credits' | 'expenses' | 'reports' | 'staff' | 'settings' | 'backup' | FeaturePage
 type RecordValue = Record<string, unknown>
@@ -365,7 +366,7 @@ function App() {
     }
   }
 
-  if (booting) return <div className="splash"><div className="brand-mark"><Store size={21} /></div><span>Opening your workspace…</span></div>
+  if (booting) return <div className="splash"><img className="brand-logo-img splash-logo" src={bishopLogo} alt="Bishop Technologies" /><span>Opening your workspace…</span></div>
   const authScreen = <AuthScreen config={authConfig} challenge={challenge} onSignedIn={signedIn} onSignOut={signOut} />
   if (!user) return authScreen
 
@@ -375,7 +376,7 @@ function App() {
     <div inert={Boolean(challenge)} className={`app-shell ${collapsed ? 'is-collapsed' : ''} ${mobileOpen ? 'mobile-open' : ''} ${challenge ? 'workspace-locked' : ''}`}>
       <aside className="sidebar">
         <div className="brand">
-          <div className="brand-mark"><Store size={20} /></div>
+          <img className="brand-logo-img" src={bishopLogo} alt="Bishop Technologies logo" />
           {!collapsed && <div><strong>BISHOP <span>POS</span></strong><small>Bishop Technologies</small></div>}
         </div>
         <div className="nav-scroll">

@@ -115,7 +115,7 @@ function registerCommerce(api) {
   }))
 
   function saleDetail(id) {
-    const sale = one(`SELECT s.*,c.name customer,c.phone,c.whatsapp_number FROM sales s LEFT JOIN customers c ON c.id=s.customer_id WHERE s.id=?`,
+    const sale = one(`SELECT s.*,c.name customer,c.phone,c.whatsapp_number,c.address FROM sales s LEFT JOIN customers c ON c.id=s.customer_id WHERE s.id=?`,
       integer(id, 'sale ID'))
     if (!sale) throw new Error('Invoice not found')
     const items = rows(`SELECT i.id,i.product_id,i.name,i.quantity,i.unit_price,i.discount,i.serial_numbers,
