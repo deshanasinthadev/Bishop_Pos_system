@@ -225,6 +225,26 @@ async function initializeDatabase() {
     CREATE INDEX IF NOT EXISTS idx_movements_product ON stock_movements(product_id, created_at);
   `)
   migrate(db, platform.internalBackup, Boolean(existing))
+  // One-time owner password recovery for shops migrating from a locally
+  // customized build whose stored hashes don't verify here. Because the app
+  // itself performs the update on the database it actually opened, there is
+  // no external-file race. Set BISHOP_RESET_OWNER_PASSWORD for a single
+  // launch, sign in, change the password, then unset the variable.
+  const resetOwnerPassword = process.env.BISHOP_RESET_OWNER_PASSWORD
+  if (resetOwnerPassword) {
+    delete process.env.BISHOP_RESET_OWNER_PASSWORD
+    try {
+      const owner = one("SELECT id, username FROM users WHERE role='owner' ORDER BY id LIMIT 1")
+      if (owner) {
+        db.transaction(() => {
+          db.prepare('UPDATE users SET password_hash=?, username=LOWER(username), active=1 WHERE id=?').run(hashPassword(resetOwnerPassword), owner.id)
+          try { db.prepare('UPDATE login_protection SET failures=0, until_at=NULL WHERE id=1').run() } catch { /* schema variant without lockout table */ }
+          try { db.prepare('DELETE FROM auth_limits').run() } catch { /* schema variant without limits table */ }
+        })()
+        console.log(`Owner password reset for ${String(owner.username).toLowerCase()}. Sign in, change the password, then unset BISHOP_RESET_OWNER_PASSWORD.`)
+      }
+    } catch (error) { console.warn('Owner password reset skipped:', error.message) }
+  }
   const defaults = {
     businessName: 'Bishop Technologies',
     currency: 'LKR',

@@ -131,3 +131,7 @@ A shop whose database came from a locally customized build could not sign in ("I
 ### Addendum — owner password recovery script
 
 Shops migrating from a locally customized build may not know a password that verifies against the shipped scrypt format (and such passwords are at least 10 characters). `reset-owner-password.cjs` (repo root, deliberately excluded from the installer `files` list) is a one-time recovery tool: it locates `bishop-pos.sqlite`, backs it up next to the original, resets the owner hash to a temporary password (`Bishop12345`, or an argument), lowercases the stored username, reactivates the account, and clears login lockout counters. No other rows are touched. Verified against a fabricated legacy database (hash format, lowercase normalization, lockout clearing, backup creation, untouched products).
+
+### Addendum — in-app owner password reset via environment variable
+
+The external reset script proved unreliable on a shop PC (the app overwrites its in-memory database over the script's edits if any instance is still running, and the edited file may not be the one the running build opens). Startup now supports `BISHOP_RESET_OWNER_PASSWORD`: when set for a single launch, the app itself updates the owner hash (same normalization + lockout clearing as the script) on the database it actually opened, then deletes the variable in-process. The external script remains as an alternative. Covered by an integration subtest that reboots twice via the variable and signs in with each password.

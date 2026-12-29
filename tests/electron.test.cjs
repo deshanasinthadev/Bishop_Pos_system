@@ -590,6 +590,22 @@ test('SQLite sale, stock, profit, role boundaries, repairs and backup', async (t
     assert.ok(repairedSale.id)
   })
 
+  await t.test('environment-driven owner password reset', async () => {
+    const reopenWithReset = async password => {
+      appEvents.get('before-quit')()
+      process.env.BISHOP_RESET_OWNER_PASSWORD = password
+      delete require.cache[require.resolve('../electron/main.cjs')]
+      require('../electron/main.cjs')
+      await new Promise(resolve => setImmediate(resolve))
+    }
+    await reopenWithReset('Bishop12345')
+    const resetUser = await invoke('auth:login', { username: 'owner', password: 'Bishop12345' })
+    assert.equal(resetUser.role, 'owner')
+    await invoke('auth:logout')
+    await reopenWithReset('secure-password-01')
+    await invoke('auth:login', { username: 'owner', password: 'secure-password-01' })
+  })
+
   await t.test('diagnostic edits, staff permissions and timed screen lock', async () => {
     const defaultRule = await invoke('diagnostics:run', { device: 'Laptop', fault: 'Charging problems' })
     assert.match(defaultRule.sequence, /compatible charger/)
