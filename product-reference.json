@@ -1,0 +1,467 @@
+{
+  "note": "Reference catalog for enrich-products.cjs — researched from Sri Lankan online retail listings (Daraz.lk, nex.lk, OTC.lk, BigDeals.lk, FoneHouse) in Dec 2026. Prices are RETAIL selling-price suggestions in LKR; buyingPrice is the typical wholesale landed estimate (~60-65% of retail). Matching: all[] terms must all appear in the product name/brand/model/sku text; at least one any[] term must appear (if any[] is non-empty). The most specific (longest total keyword) match wins. Add entries here as the shop's real catalog grows. Entries carry an explicit priority: specific brand/model entries outrank generic fallbacks regardless of keyword length.",
+  "researchedOn": "2026-12-29",
+  "entries": [
+    {
+      "id": "vendens-pb-20000",
+      "label": "VenDens 20000mAh power bank (e.g. VD-PB061 22.5W)",
+      "match": {
+        "all": [
+          "20000"
+        ],
+        "any": [
+          "ven dens",
+          "vendens",
+          "vd pb061",
+          "pb061"
+        ]
+      },
+      "sellingPrice": 6900,
+      "buyingPrice": 4600,
+      "imageUrl": "",
+      "sources": [
+        "https://nex.lk/products/ven-dens-vd-pb041-10-000mah-dual-usb-power-bank"
+      ],
+      "priority": 30
+    },
+    {
+      "id": "vendens-pb060-10000-22w",
+      "label": "VenDens VD-PB060 10000mAh 22.5W fast-charge power bank",
+      "match": {
+        "all": [
+          "power bank"
+        ],
+        "any": [
+          "vd pb060",
+          "pb060",
+          "22.5w"
+        ]
+      },
+      "sellingPrice": 3495,
+      "buyingPrice": 2300,
+      "imageUrl": "",
+      "sources": [
+        "https://fonehouse.lk/product-category/power-banks/"
+      ],
+      "priority": 25
+    },
+    {
+      "id": "vendens-pb-10000",
+      "label": "VenDens 10000mAh power bank (VD-PB041 / 4-in-1 built-in cables)",
+      "match": {
+        "all": [
+          "10000"
+        ],
+        "any": [
+          "ven dens",
+          "vendens",
+          "vd pb041",
+          "pb041",
+          "vd pb058",
+          "pb058"
+        ]
+      },
+      "sellingPrice": 2900,
+      "buyingPrice": 1900,
+      "imageUrl": "https://imgs.search.brave.com/1bDPVLT7DyQAtvMUNOKbYQQLDM3dZV2D8SwX-dHVO5E/rs:fit:500:0:1:0/g:ce/aHR0cHM6Ly8wcGlj/ay5jb20vdXBsb2Fk/cy9wcm9kdWN0cy9w/cm9kdWN0XzE3ODQ0/NDQ4MDdfNTIwNzA2/ZDYud2VicA",
+      "sources": [
+        "https://www.daraz.lk/mobile-power-banks/",
+        "https://nex.lk/products/ven-dens-vd-pb041-10-000mah-dual-usb-power-bank",
+        "https://bigdeals.lk/phones-tablets/phoneaccessories/powerbanks"
+      ],
+      "priority": 20
+    },
+    {
+      "id": "vendens-powerbank-generic",
+      "label": "VenDens power bank (capacity not in name)",
+      "match": {
+        "all": [
+          "power bank"
+        ],
+        "any": [
+          "ven dens",
+          "vendens"
+        ]
+      },
+      "sellingPrice": 2900,
+      "buyingPrice": 1900,
+      "imageUrl": "https://imgs.search.brave.com/1bDPVLT7DyQAtvMUNOKbYQQLDM3dZV2D8SwX-dHVO5E/rs:fit:500:0:1:0/g:ce/aHR0cHM6Ly8wcGlj/ay5jb20vdXBsb2Fk/cy9wcm9kdWN0cy9w/cm9kdWN0XzE3ODQ0/NDQ4MDdfNTIwNzA2/ZDYud2VicA",
+      "sources": [
+        "https://www.daraz.lk/mobile-power-banks/"
+      ],
+      "priority": 5
+    },
+    {
+      "id": "aspor-a323",
+      "label": "Aspor A323 10000mAh power bank",
+      "match": {
+        "all": [],
+        "any": [
+          "aspor a323",
+          "a323"
+        ]
+      },
+      "sellingPrice": 2490,
+      "buyingPrice": 1700,
+      "imageUrl": "https://imgs.search.brave.com/gDt6qAe8mIMF_qgHhUFpsBQUENX1CBMV3vLceJ9aTj8/rs:fit:500:0:1:0/g:ce/aHR0cHM6Ly9pbmZv/dGVjcGx1cy5jb20v/d3AtY29udGVudC91/cGxvYWRzLzIwMjAv/MDEvQXNwb3ItQTMy/My1Qb3dlci1CYW5r/LTEwMDAwbUFoLmpw/ZWc",
+      "sources": [
+        "https://www.daraz.lk/mobile-power-banks/aspor/"
+      ],
+      "priority": 20
+    },
+    {
+      "id": "aspor-a330",
+      "label": "Aspor A330 10000mAh power bank (LED display)",
+      "match": {
+        "all": [],
+        "any": [
+          "aspor a330",
+          "a330"
+        ]
+      },
+      "sellingPrice": 2090,
+      "buyingPrice": 1450,
+      "imageUrl": "",
+      "sources": [
+        "https://www.daraz.lk/mobile-power-banks/aspor/"
+      ],
+      "priority": 20
+    },
+    {
+      "id": "aspor-a300",
+      "label": "Aspor A300 10000mAh 4-in-1 power bank",
+      "match": {
+        "all": [],
+        "any": [
+          "aspor a300",
+          "a300"
+        ]
+      },
+      "sellingPrice": 3990,
+      "buyingPrice": 2700,
+      "imageUrl": "",
+      "sources": [
+        "https://www.daraz.lk/mobile-power-banks/aspor/"
+      ],
+      "priority": 20
+    },
+    {
+      "id": "powerbank-20000-generic",
+      "label": "Generic 20000mAh power bank",
+      "match": {
+        "all": [
+          "20000",
+          "power bank"
+        ],
+        "any": []
+      },
+      "sellingPrice": 5990,
+      "buyingPrice": 3900,
+      "imageUrl": "",
+      "sources": [
+        "https://bigdeals.lk/phones-tablets/phoneaccessories/powerbanks"
+      ],
+      "priority": 10
+    },
+    {
+      "id": "powerbank-10000-generic",
+      "label": "Generic 10000mAh power bank",
+      "match": {
+        "all": [
+          "10000",
+          "power bank"
+        ],
+        "any": []
+      },
+      "sellingPrice": 2990,
+      "buyingPrice": 1950,
+      "imageUrl": "",
+      "sources": [
+        "https://www.daraz.lk/mobile-power-banks/",
+        "https://bigdeals.lk/phones-tablets/phoneaccessories/powerbanks"
+      ],
+      "priority": 8
+    },
+    {
+      "id": "powerbank-generic",
+      "label": "Generic power bank",
+      "match": {
+        "all": [
+          "power bank"
+        ],
+        "any": []
+      },
+      "sellingPrice": 2490,
+      "buyingPrice": 1600,
+      "imageUrl": "",
+      "sources": [
+        "https://www.daraz.lk/mobile-power-banks/"
+      ],
+      "priority": 1
+    },
+    {
+      "id": "ldnio-65w-cable",
+      "label": "LDNIO 65W USB-C to USB-C braided cable (LC641C/LC441C/LC902C)",
+      "match": {
+        "all": [
+          "cable"
+        ],
+        "any": [
+          "lc641c",
+          "lc441c",
+          "lc902c",
+          "ldnio"
+        ]
+      },
+      "sellingPrice": 1499,
+      "buyingPrice": 950,
+      "imageUrl": "https://imgs.search.brave.com/plVOyF1aMimr0BJFn4zooLferBWdxicuJ3pLDlATV1Q/rs:fit:500:0:1:0/g:ce/aHR0cHM6Ly90LXRl/Y2guY29tLmJkL3dw/LWNvbnRlbnQvdXBs/b2Fkcy8yMDI1LzAz/LzIwMjQxMTA3MTE1/MzM4MTk4Mzg1NS5q/cGc",
+      "sources": [
+        "https://otc.lk/product/ldnio-lc641c-fast-charging-65w-type-c-to-type-c-cable/"
+      ],
+      "priority": 20
+    },
+    {
+      "id": "usbc-65w-cable-generic",
+      "label": "Generic 65W USB-C fast-charge cable",
+      "match": {
+        "all": [
+          "65w",
+          "cable"
+        ],
+        "any": []
+      },
+      "sellingPrice": 1390,
+      "buyingPrice": 850,
+      "imageUrl": "",
+      "sources": [
+        "https://otc.lk/product/ldnio-lc641c-fast-charging-65w-type-c-to-type-c-cable/"
+      ],
+      "priority": 10
+    },
+    {
+      "id": "usbc-cable-generic",
+      "label": "Generic USB-C / Lightning / Micro USB charging cable",
+      "match": {
+        "all": [
+          "cable"
+        ],
+        "any": [
+          "type c",
+          "typec",
+          "usb c",
+          "lightning",
+          "micro usb"
+        ]
+      },
+      "sellingPrice": 890,
+      "buyingPrice": 500,
+      "imageUrl": "",
+      "sources": [
+        "https://www.daraz.lk/mobile-power-banks/"
+      ],
+      "priority": 5
+    },
+    {
+      "id": "phone-charger-generic",
+      "label": "Generic phone wall charger / adapter (USB, 2.4A fast)",
+      "match": {
+        "all": [
+          "charger"
+        ],
+        "any": [
+          "usb",
+          "type c",
+          "iphone",
+          "samsung",
+          "phone",
+          "mobile",
+          "2.4a",
+          "fast"
+        ]
+      },
+      "sellingPrice": 1490,
+      "buyingPrice": 900,
+      "imageUrl": "",
+      "sources": [
+        "https://otc.lk/product-category/mobile-accessories/chargers-adapters-mobile-accessories/page/5/",
+        "https://lankagadgetshome.com/item_detail.php?id=2269"
+      ],
+      "priority": 5
+    },
+    {
+      "id": "aplus-24a-adapter",
+      "label": "A Plus 2.4A phone power adapter",
+      "match": {
+        "all": [],
+        "any": [
+          "a plus 2.4",
+          "aplus 2.4"
+        ]
+      },
+      "sellingPrice": 1590,
+      "buyingPrice": 950,
+      "imageUrl": "",
+      "sources": [
+        "https://otc.lk/product-category/mobile-accessories/chargers-adapters-mobile-accessories/page/5/"
+      ],
+      "priority": 15
+    },
+    {
+      "id": "m10-tws",
+      "label": "M10 TWS wireless earbuds with charging case",
+      "match": {
+        "all": [
+          "tws"
+        ],
+        "any": [
+          "m10"
+        ]
+      },
+      "sellingPrice": 1290,
+      "buyingPrice": 750,
+      "imageUrl": "https://imgs.search.brave.com/8SjY_K4i28QBUmUj9bygHym0KQ8WMFnZ0x6HFJQo5zs/rs:fit:500:0:1:0/g:ce/aHR0cHM6Ly9tLm1l/ZGlhLWFtYXpvbi5j/b20vaW1hZ2VzL0kv/NDFidEdYMnpLeFMu/anBn",
+      "sources": [
+        "https://www.daraz.lk/wireless-earbuds/no-brand/"
+      ],
+      "priority": 20
+    },
+    {
+      "id": "i12-tws",
+      "label": "i12 TWS wireless earbuds",
+      "match": {
+        "all": [
+          "tws"
+        ],
+        "any": [
+          "i12"
+        ]
+      },
+      "sellingPrice": 1190,
+      "buyingPrice": 700,
+      "imageUrl": "",
+      "sources": [
+        "https://www.daraz.lk/wireless-earbuds/no-brand/"
+      ],
+      "priority": 20
+    },
+    {
+      "id": "anker-soundcore",
+      "label": "Anker Soundcore budget earbuds (R50i / P20i class)",
+      "match": {
+        "all": [],
+        "any": [
+          "r50i",
+          "p20i",
+          "soundcore"
+        ]
+      },
+      "sellingPrice": 3990,
+      "buyingPrice": 2700,
+      "imageUrl": "",
+      "sources": [
+        "https://www.dreamtek.lk/guides/best-wireless-earbuds-in-sri-lanka/"
+      ],
+      "priority": 15
+    },
+    {
+      "id": "tws-generic",
+      "label": "Generic TWS wireless earbuds",
+      "match": {
+        "all": [
+          "tws"
+        ],
+        "any": [
+          "earbud",
+          "earphone",
+          "wireless",
+          "bluetooth"
+        ]
+      },
+      "sellingPrice": 1490,
+      "buyingPrice": 900,
+      "imageUrl": "",
+      "sources": [
+        "https://www.daraz.lk/wireless-earbuds/no-brand/"
+      ],
+      "priority": 1
+    },
+    {
+      "id": "tempered-glass-premium",
+      "label": "Premium tempered glass (matte / privacy / 9H full-glue)",
+      "match": {
+        "all": [
+          "tempered"
+        ],
+        "any": [
+          "matte",
+          "privacy",
+          "9h",
+          "full glue",
+          "fullglue"
+        ]
+      },
+      "sellingPrice": 1490,
+      "buyingPrice": 850,
+      "imageUrl": "",
+      "sources": [
+        "https://www.daraz.lk/tag/matte-screen-film/"
+      ],
+      "priority": 15
+    },
+    {
+      "id": "tempered-glass-generic",
+      "label": "Generic tempered glass screen protector",
+      "match": {
+        "all": [
+          "tempered"
+        ],
+        "any": []
+      },
+      "sellingPrice": 990,
+      "buyingPrice": 550,
+      "imageUrl": "",
+      "sources": [
+        "https://www.daraz.lk/products/full-tempered-glass-unbreakable-screen-protector-for-ip-5-white-i171556277.html",
+        "https://www.daraz.lk/tag/matte-screen-film/"
+      ],
+      "priority": 1
+    },
+    {
+      "id": "back-cover-generic",
+      "label": "Phone back cover / case (generic)",
+      "match": {
+        "all": [
+          "back cover"
+        ],
+        "any": []
+      },
+      "sellingPrice": 1190,
+      "buyingPrice": 650,
+      "imageUrl": "",
+      "sources": [],
+      "notes": "Shop-category estimate — no specific listing researched yet; verify before relying on it.",
+      "priority": 5
+    },
+    {
+      "id": "wired-earphone-generic",
+      "label": "Generic wired earphone / handsfree",
+      "match": {
+        "all": [
+          "earphone"
+        ],
+        "any": [
+          "wired",
+          "handsfree",
+          "hand free",
+          "handfree"
+        ]
+      },
+      "sellingPrice": 890,
+      "buyingPrice": 500,
+      "imageUrl": "",
+      "sources": [],
+      "priority": 5
+    }
+  ]
+}
