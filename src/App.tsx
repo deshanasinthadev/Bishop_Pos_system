@@ -3,13 +3,13 @@ import {
   Activity, Archive, ArrowDownToLine, ArrowLeftRight, BarChart3, Boxes,
   Barcode, Check, ChevronDown, ChevronLeft, ChevronRight, CircleDollarSign, ClipboardCheck, ClipboardList,
   CreditCard, Database, FileClock, FileSpreadsheet, FileText, HardDrive, LayoutDashboard, LockKeyhole, LogOut,
-  Menu, Monitor, Package, Plus, Search, Settings, ShieldCheck, ShoppingBag, BriefcaseBusiness,
+  Menu, Monitor, MonitorSmartphone, Package, Plus, Search, Settings, ShieldCheck, ShoppingBag, BriefcaseBusiness,
   ShoppingCart, Smartphone, Store, Tags, Truck, Users, Wrench, X, Zap
 } from 'lucide-react'
-import type { AccountSecurity, AuthStatus, Customer, CustomerProfile, FeaturePage, Product, Repair, Role, Sale, SearchHit, SignInChallenge, Summary, User } from './types'
+import type { AccountSecurity, AuthStatus, Customer, CustomerDisplayState, CustomerProfile, FeaturePage, HardwareSettings, Product, Repair, Role, Sale, SearchHit, SignInChallenge, Summary, User } from './types'
 import { AuthScreen } from './Auth'
 import { AccountSettings, VerifyPassword, type AccountMode } from './AccountSecurity'
-import { ActivityPage, Assistant, BackupPage, CashRegisterPage, CustomerProfileDialog, InvoiceDialog, PricesPage, QuotesPage, RestockPage, SearchDialog, WarrantiesPage } from './Business'
+import { ActivityPage, Assistant, BackupPage, CashRegisterPage, CustomerProfileDialog, HardwarePage, InvoiceDialog, PricesPage, QuotesPage, RestockPage, SearchDialog, WarrantiesPage } from './Business'
 import { DiagnosticsPage, RepairBoard, RepairWorkspace } from './Service'
 import { devices, methods, photoCategories, priorities, repairCategories, repairStatuses } from './repair-options'
 import { Badge, Field, InlineError, Modal, Output, Save, Select, Table } from './ui'
@@ -28,7 +28,7 @@ const navigation: { heading: string; items: NavItem[] }[] = [
   { heading: 'Inventory', items: [{ id: 'computer', label: 'Computer Stock', icon: Monitor }, { id: 'mobile', label: 'Mobile Stock', icon: Smartphone }, { id: 'other', label: 'Other Stock', icon: Boxes }, { id: 'purchases', label: 'Purchases', icon: Truck, roles: ['owner','admin'] }, { id: 'suppliers', label: 'Suppliers', icon: BriefcaseBusiness, roles: ['owner','admin'] }, { id: 'restock', label: 'Restock Recommendations', icon: Zap, roles: ['owner','admin'] }] },
   { heading: 'Service Center', items: [{ id: 'repairs', label: 'Repair Jobs', icon: Wrench, roles: ['owner','admin','technician'] }, { id: 'diagnostics', label: 'Smart Diagnostics', icon: Activity, roles: ['owner','admin','technician'] }, { id: 'quality', label: 'Quality Control', icon: ClipboardCheck, roles: ['owner','admin','technician'] }, { id: 'warranties', label: 'Warranty Management', icon: ShieldCheck }] },
   { heading: 'Finance', items: [{ id: 'cash', label: 'Cash Register', icon: Database, roles: ['owner','admin','cashier'] }, { id: 'expenses', label: 'Expenses', icon: CircleDollarSign, roles: ['owner','admin'] }, { id: 'credits', label: 'Credit Payments', icon: CreditCard, roles: ['owner','admin'] }, { id: 'reports', label: 'Financial Reports', icon: BarChart3, roles: ['owner','admin'] }] },
-  { heading: 'Management', items: [{ id: 'prices', label: 'Price Management', icon: Tags, roles: ['owner', 'admin'] }, { id: 'staff', label: 'Staff Management', icon: Users, roles: ['owner'] }, { id: 'activity', label: 'Activity Logs', icon: FileClock, roles: ['owner'] }, { id: 'backup', label: 'Backup & Restore', icon: HardDrive, roles: ['owner'] }, { id: 'settings', label: 'Settings', icon: Settings, roles: ['owner'] }] }
+  { heading: 'Management', items: [{ id: 'prices', label: 'Price Management', icon: Tags, roles: ['owner', 'admin'] }, { id: 'hardware', label: 'Hardware Settings', icon: MonitorSmartphone, roles: ['owner', 'admin'] }, { id: 'staff', label: 'Staff Management', icon: Users, roles: ['owner'] }, { id: 'activity', label: 'Activity Logs', icon: FileClock, roles: ['owner'] }, { id: 'backup', label: 'Backup & Restore', icon: HardDrive, roles: ['owner'] }, { id: 'settings', label: 'Settings', icon: Settings, roles: ['owner'] }] }
 ]
 
 const asString = (value: unknown) => typeof value === 'string' ? value : ''
@@ -78,6 +78,10 @@ function App() {
   const [expenses, setExpenses] = useState<RecordValue[]>([])
   const [report, setReport] = useState<Record<string, number>>({})
   const [settings, setSettings] = useState<Record<string, string>>({})
+  const [hardware, setHardware] = useState<HardwareSettings>({})
+  const displayWelcomeTimer = useRef<number | undefined>(undefined)
+  const displayHoldUntil = useRef(0)
+  const cartBusyRef = useRef(false)
   const [dateFrom, setDateFrom] = useState(today())
   const [dateTo, setDateTo] = useState(today())
   const [cart, setCart] = useState<CartLine[]>([])
@@ -176,6 +180,7 @@ function App() {
       if (page === 'staff') setStaff(await window.bishop.listUsers())
       if (page === 'expenses') setExpenses(await window.bishop.listExpenses())
       if (page === 'settings') setSettings(await window.bishop.getSettings())
+      try { setHardware(await window.bishop.request<HardwareSettings>('hardware:get')) } catch { /* hardware settings are optional context */ }
       if (page === 'reports') setReport(await window.bishop.reportSummary({ from: dateFrom, to: dateTo }))
     } catch (reason) { fail(reason) }
     finally { setLoading(false) }
@@ -291,6 +296,25 @@ function App() {
     checkoutKey.current = ''
   }
 
+  const displayBranding = () => ({
+    name: settings.businessName || 'Bishop Technologies',
+    tagline: settings.businessTagline || 'Laptop Repairs | Computer Services | Mobile Repairs',
+    phone: settings.phone || '072 748 4211'
+  })
+  function sendCustomerDisplay(state: CustomerDisplayState) {
+    if (state.mode === 'welcome' && Date.now() < displayHoldUntil.current) return
+    if (state.mode !== 'welcome') displayHoldUntil.current = 0
+    if (window.clearTimeout) window.clearTimeout(displayWelcomeTimer.current)
+    void window.bishop.request('customerDisplay:update', { ...state, branding: state.branding?.name ? state.branding : displayBranding() } as unknown as Record<string, unknown>).catch(() => {})
+  }
+  function scheduleWelcomeDisplay() {
+    displayHoldUntil.current = Date.now() + 12000
+    window.clearTimeout(displayWelcomeTimer.current)
+    displayWelcomeTimer.current = window.setTimeout(() => {
+      if (!cartBusyRef.current) sendCustomerDisplay({ mode: 'welcome', branding: displayBranding(), items: [], subtotal: 0, discount: 0, serviceCharge: 0, total: 0, paymentMethod: '', paidAmount: 0, change: 0, invoiceNo: '' })
+    }, 12000)
+  }
+
   async function completeSale(selectedPayments: { method: string; amount: number }[]) {
     if (!cart.length && !serviceCharge) { setError('Add a product or service charge'); return }
     return action(async () => {
@@ -306,9 +330,27 @@ function App() {
           warrantyType: line.warrantyType ?? line.product.warranty_type ?? '', warrantyTerms: line.warrantyTerms || '' })),
         payments: selectedPayments
       })
+      const paidTotal = selectedPayments.reduce((sum, payment) => sum + Math.round(Number(payment.amount || 0) * 100), 0) / 100
+      const saleTotal = grandTotal
+      const saleItems = cart.map(line => ({ name: line.product.name, quantity: line.quantity, unitPrice: line.product.selling_price }))
+      const saleSubtotal = cartTotal; const saleDiscount = invoiceDiscount; const saleServiceCharge = serviceCharge
       clearCart()
       setInvoiceId(result.id)
-      notify(`Sale ${result.invoiceNo} saved · balance ${money(result.balance)}${result.warrantiesCreated ? ` · ${result.warrantiesCreated} warranty record${result.warrantiesCreated === 1 ? '' : 's'} created` : ''}`)
+      sendCustomerDisplay({ mode: 'complete', branding: displayBranding(), items: saleItems, subtotal: saleSubtotal,
+        discount: saleDiscount, serviceCharge: saleServiceCharge, total: saleTotal,
+        paymentMethod: selectedPayments.map(payment => payment.method).filter(Boolean).join(' + '),
+        paidAmount: paidTotal, change: Math.max(0, Math.round((paidTotal - saleTotal) * 100) / 100), invoiceNo: result.invoiceNo })
+      scheduleWelcomeDisplay()
+      let printNote = ''
+      if (hardware.autoPrintReceipt === '1') {
+        try {
+          await window.bishop.request('documents:output', { kind: 'invoice', id: result.id, mode: 'thermal', silentPrint: true })
+          printNote = ' · receipt printed'
+        } catch (printError) {
+          printNote = ' · receipt did not print (' + messageOf(printError) + ') — reprint from the invoice any time'
+        }
+      }
+      notify(`Sale ${result.invoiceNo} saved · balance ${money(result.balance)}${result.warrantiesCreated ? ` · ${result.warrantiesCreated} warranty record${result.warrantiesCreated === 1 ? '' : 's'} created` : ''}${printNote}`)
     }, '')
   }
 
@@ -382,6 +424,9 @@ function App() {
             customerId={customerId} setCustomerId={setCustomerId} discount={invoiceDiscount} setDiscount={setInvoiceDiscount}
             serviceCharge={serviceCharge} setServiceCharge={setServiceCharge} paymentMethod={paymentMethod} setPaymentMethod={setPaymentMethod}
             paymentAmount={paymentAmount} setPaymentAmount={setPaymentAmount} subtotal={cartTotal} total={grandTotal} busy={submitting} onComplete={completeSale}
+            scannerEnabled={hardware.scannerEnabled !== '0'}
+            onRegisterBarcode={code => setDialog({ kind: 'product', item: { barcode: code, sku: code } })}
+            onCartDisplay={state => { cartBusyRef.current = state.mode === 'checkout'; sendCustomerDisplay(state) }}
             onCustomersChanged={refresh}
             onHold={async label => { await window.bishop.request('sales:hold', { id: heldId, label, payload: { cart: cart.map(line => ({ id: line.product.id, quantity: line.quantity, discount: line.discount,
               serialNumbers: line.serialNumbers || [], warrantyMonths: line.warrantyMonths, warrantyDays: line.warrantyDays, warrantyType: line.warrantyType, warrantyTerms: line.warrantyTerms })), customerId, discount: invoiceDiscount, serviceCharge } }); clearCart(); notify('Sale held') }}
@@ -403,6 +448,7 @@ function App() {
           {page === 'quotes' && <QuotesPage role={user.role} initial={quoteStart} onConsume={() => setQuoteStart(null)} />}
           {page === 'warranties' && <WarrantiesPage role={user.role} />}
           {page === 'prices' && <PricesPage role={user.role} />}
+          {page === 'hardware' && <HardwarePage role={user.role} />}
           {page === 'restock' && <RestockPage />}
           {page === 'cash' && <CashRegisterPage />}
           {page === 'activity' && <ActivityPage key={passwordVerification} />}
@@ -482,6 +528,8 @@ function PointOfSale(props: {
   discount: number; setDiscount: (value: number) => void; serviceCharge: number; setServiceCharge: (value: number) => void
   paymentMethod: string; setPaymentMethod: (value: string) => void; paymentAmount: string; setPaymentAmount: (value: string) => void
   subtotal: number; total: number; busy: boolean; onComplete: (payments: { method: string; amount: number }[]) => Promise<boolean | undefined>
+  scannerEnabled?: boolean; onRegisterBarcode?: (code: string) => void
+  onCartDisplay?: (state: CustomerDisplayState) => void
   onCustomersChanged?: () => Promise<void>
   onHold: (label: string) => Promise<void>; onResume: (id: number) => Promise<void>
 }) {
@@ -495,6 +543,10 @@ function PointOfSale(props: {
   const [customerPhone, setCustomerPhone] = useState('')
   const [newCustomerName, setNewCustomerName] = useState('')
   const [profileHint, setProfileHint] = useState<CustomerProfile | null>(null)
+  const [scanNotice, setScanNotice] = useState<{ code: string; message: string; unknown: boolean } | null>(null)
+  const scanBuffer = useRef({ text: '', first: 0, last: 0 })
+  const scanQueue = useRef<Promise<void>>(Promise.resolve())
+  const lastScanAt = useRef(0)
   const { error, busy, perform } = useWork()
   const phoneDigits = (value: unknown) => {
     const digits = String(value || '').replace(/\D/g, '')
@@ -560,6 +612,74 @@ function PointOfSale(props: {
     window.addEventListener('keydown', handle)
     return () => window.removeEventListener('keydown', handle)
   }, [hasItems])
+  const handleScannedCode = async (rawCode: string) => {
+    const code = rawCode.trim()
+    if (!code) return
+    lastScanAt.current = Date.now()
+    const exact = (items: Product[]) => items.find(product => product.barcode?.toLowerCase() === code.toLowerCase() || product.sku.toLowerCase() === code.toLowerCase())
+    let match = exact(props.products)
+    if (!match) {
+      try { match = exact(await window.bishop.listProducts({ search: code, category: '' })) } catch { /* handled below as unknown */ }
+    }
+    if (!match) {
+      setScanNotice({ code, message: `No product matches barcode “${code}”.`, unknown: true })
+      return
+    }
+    if (!match.quantity) {
+      setScanNotice({ code, message: `${match.name} is out of stock and was not added.`, unknown: false })
+      return
+    }
+    props.addToCart(match)
+    setScanNotice(null)
+  }
+  useEffect(() => {
+    if (props.scannerEnabled === false) return
+    const handle = (event: KeyboardEvent) => {
+      if (document.querySelector('dialog[open]')) return
+      const target = event.target as HTMLElement | null
+      if (target?.isContentEditable) return
+      const buffer = scanBuffer.current
+      const now = Date.now()
+      if (event.key === 'Enter') {
+        const code = buffer.text
+        const gap = code.length > 1 ? (buffer.last - buffer.first) / (code.length - 1) : 999
+        buffer.text = ''
+        if (code.length >= 4 && gap <= 50) {
+          const inputName = (target as HTMLInputElement)?.name
+          if (inputName === 'barcode') return // the dedicated barcode form handles this scan
+          event.preventDefault()
+          scanQueue.current = scanQueue.current.then(() => handleScannedCode(code)).catch(() => {})
+          if ((target as HTMLInputElement)?.getAttribute?.('aria-label') === 'Search products') setProductSearch('')
+        }
+        return
+      }
+      if (event.key.length !== 1 || event.ctrlKey || event.metaKey || event.altKey) {
+        if (event.key !== 'Backspace') buffer.text = ''
+        return
+      }
+      if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement) {
+        const ariaLabel = target.getAttribute('aria-label')
+        if (target.name !== 'barcode' && ariaLabel !== 'Search products') { buffer.text = ''; return }
+      }
+      if (now - buffer.last > 60 || !buffer.text) { buffer.text = event.key; buffer.first = now } else buffer.text += event.key
+      buffer.last = now
+    }
+    window.addEventListener('keydown', handle)
+    return () => window.removeEventListener('keydown', handle)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [props.scannerEnabled, props.products])
+  useEffect(() => {
+    if (!props.onCartDisplay) return
+    const paid = payments.reduce((sum, payment) => sum + Math.round(Number(payment.amount || 0) * 100), 0) / 100
+    props.onCartDisplay({
+      mode: hasItems ? 'checkout' : 'welcome',
+      branding: { name: '', tagline: '', phone: '' },
+      items: props.cart.map(line => ({ name: line.product.name, quantity: line.quantity, unitPrice: line.product.selling_price })),
+      subtotal: props.subtotal, discount: props.discount, serviceCharge: props.serviceCharge, total: props.total,
+      paymentMethod: props.paymentMethod, paidAmount: paid, change: Math.max(0, Math.round((paid - props.total) * 100) / 100), invoiceNo: ''
+    })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [props.cart, props.discount, props.serviceCharge, props.paymentMethod, props.paymentAmount, props.subtotal, props.total, splitPayments])
   const updateLine = (id: number, patch: Partial<CartLine>) => props.setCart(current => current.map(line => {
     if (line.product.id !== id) return line
     let updated = { ...line, ...patch }
@@ -573,17 +693,24 @@ function PointOfSale(props: {
     <InlineError message={error} />
     <div className="pos-layout">
       <section className="panel product-picker">
-        <div className="pos-search"><Search size={17} /><input autoFocus aria-label="Search products" placeholder="Product, SKU or barcode" value={productSearch} onChange={event => setProductSearch(event.target.value)} /><kbd>F3</kbd></div>
+        <div className="pos-search"><Search size={17} /><input autoFocus aria-label="Search products" placeholder="Product, SKU or barcode" value={productSearch}
+          onChange={event => setProductSearch(event.target.value)}
+          onBlur={event => {
+            if (props.scannerEnabled === false || document.querySelector('dialog[open]')) return
+            const next = event.relatedTarget as HTMLElement | null
+            if (next && (next instanceof HTMLInputElement || next instanceof HTMLTextAreaElement || next instanceof HTMLSelectElement)) return
+            const inputElement = event.currentTarget
+            window.setTimeout(() => { if (!document.querySelector('dialog[open]')) inputElement.focus() }, 0)
+          }} /><kbd>F3</kbd></div>
         <form className="pos-search barcode-input" onSubmit={event => {
           event.preventDefault(); const form = event.currentTarget; const value = input(form, 'barcode').trim()
-          void perform(async () => {
-            const items = await window.bishop.listProducts({ search: value, category: '' })
-            const match = items.find(product => product.barcode?.toLowerCase() === value.toLowerCase() || product.sku.toLowerCase() === value.toLowerCase())
-            if (!match) throw new Error('No product matches that barcode or SKU')
-            if (!match.quantity) throw new Error(match.name + ' is out of stock')
-            props.addToCart(match); form.reset()
-          })
+          form.reset()
+          scanQueue.current = scanQueue.current.then(() => handleScannedCode(value)).catch(() => {})
         }}><Barcode size={17} /><input name="barcode" aria-label="Scan barcode" placeholder="Scan barcode or enter SKU" required /><button className="text-button">Add</button></form>
+        {scanNotice && <div className="scan-alert" role="alert"><span>{scanNotice.message}</span>
+          <span className="actions">
+            {scanNotice.unknown && props.onRegisterBarcode && <button className="button secondary" onClick={() => { props.onRegisterBarcode?.(scanNotice.code); setScanNotice(null) }}>Register this product</button>}
+            <button className="button secondary" onClick={() => setScanNotice(null)}>Dismiss</button></span></div>}
         <div className="category-chips">{categories.map(item => <button key={item} className={category === item ? 'selected' : ''} onClick={() => setCategory(item)}>{item}</button>)}</div>
         <div className="product-grid">{visible.map(product => <button className="product-tile" key={product.id} disabled={product.quantity === 0} onClick={() => props.addToCart(product)}>
           <span className="product-tile-icon">{product.image ? <img src={product.image} alt="" /> : <Package size={19} />}</span><strong>{product.name}</strong><small>{product.sku} · {product.quantity} available</small><span className="product-tile-price">{money(product.selling_price)}</span>

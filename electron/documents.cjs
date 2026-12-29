@@ -30,9 +30,9 @@ function registerDocuments(api) {
     localDay, getUser, auth, saleDetail, quoteDetail, warrantyDetail, findRepair, repairPaid, decryptDevicePassword, report, restock } = api
 
   async function document(payload = {}, presetPath = '') {
-    const { kind, id, mode, from, to, budget, revision, photoIds } = payload
+    const { kind, id, mode, from, to, budget, revision, photoIds, silentPrint } = payload
     const role = getUser().role
-    const business = Object.fromEntries(rows("SELECT key,value FROM settings WHERE key IN ('businessName','businessTagline','phone','whatsapp','email','address','invoiceFooter','receiptSize')").map(row => [row.key, row.value]))
+    const business = Object.fromEntries(rows("SELECT key,value FROM settings WHERE key IN ('businessName','businessTagline','phone','whatsapp','email','address','invoiceFooter','receiptSize','thermalPrinter')").map(row => [row.key, row.value]))
     business.businessName ||= 'Bishop Technologies'
     business.businessTagline ||= 'Laptop Repairs | Computer Services | Mobile Repairs'
     business.phone ||= '072 748 4211'
@@ -230,6 +230,17 @@ function registerDocuments(api) {
       reference = product.sku
       const buffer = await require('bwip-js').toBuffer({ bcid: 'code128', text: product.barcode || product.sku, scale: 3, height: 10, includetext: true })
       sections.push(`<img alt="Product barcode" src="data:image/png;base64,${buffer.toString('base64')}">`)
+    } else if (kind === 'test-receipt') {
+      title = 'Printer test receipt'
+      reference = date(now())
+      line('Paper width', (business.receiptSize === '58mm' ? '58mm' : '80mm') + ' thermal')
+      if (business.thermalPrinter) line('Printer', business.thermalPrinter)
+      table(['Item', 'Qty', 'Amount'], [['Sample product A', 1, currency(1250)], ['Sample product B', 2, currency(750)]])
+      line('Subtotal', currency(2000))
+      line('Discount', currency(0))
+      line('Total', currency(2000))
+      line('Status', 'If you can read this receipt clearly, the printer connection and paper width are working.')
+      sections.push('<p><strong>THANK YOU!</strong> Bishop Technologies printer test.</p>')
     } else throw new Error('Select a document to print')
     if (!['thermal', 'print', 'pdf'].includes(mode)) throw new Error('Select a document output')
     const thermal = mode === 'thermal'
@@ -267,11 +278,20 @@ function registerDocuments(api) {
         ${sections.join('')}<footer><strong>${escape(business.businessName)}</strong> · ${escape(business.phone)}${business.address ? ' · ' + escape(business.address) : ''}<br>${escape(business.invoiceFooter || '')}</footer></body></html>`
       await win.loadURL('data:text/html;charset=UTF-8,' + encodeURIComponent(html))
       if (mode === 'pdf') atomicWrite(destination, await win.webContents.printToPDF({ pageSize: 'A4', printBackground: true }))
-      else await new Promise((resolve, reject) => win.webContents.print({
-        pageSize: thermal ? { width: width*1000, height: 200000 } : 'A4', printBackground: true
-      }, (success, reason) => success ? resolve() : reject(new Error(reason || 'Printing was cancelled'))))
+      else {
+        const printOptions = { pageSize: thermal ? { width: width*1000, height: 200000 } : 'A4', printBackground: true }
+        if (thermal && business.thermalPrinter) { printOptions.silent = true; printOptions.deviceName = business.thermalPrinter }
+        else if (thermal && silentPrint) printOptions.silent = true
+        try {
+          await new Promise((resolve, reject) => win.webContents.print(printOptions,
+            (success, reason) => success ? resolve() : reject(new Error(reason || 'Printing was cancelled'))))
+        } catch (error) {
+          if (thermal) throw new Error('Thermal printing failed — check that the printer is switched on, connected and loaded with paper, then reprint from the invoice. (' + (error.message || 'unknown error') + ')')
+          throw error
+        }
+      }
       return true
-    } finally { win.destroy() }
+    } finally { try { win.destroy?.() } catch { /* window may already be gone */ } }
   }
 
   const label = key => key.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/^./, letter => letter.toUpperCase())

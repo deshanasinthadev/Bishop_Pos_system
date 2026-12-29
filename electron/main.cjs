@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, dialog, safeStorage, shell, powerMonitor } = require('electron')
+const { app, BrowserWindow, ipcMain, dialog, safeStorage, shell, powerMonitor, screen } = require('electron')
 const path = require('node:path')
 const fs = require('node:fs')
 const crypto = require('node:crypto')
@@ -14,6 +14,11 @@ let SQL
 let platform
 let auth
 let mainWindow
+let customerDisplayWindow = null
+let lastCustomerDisplayState = null
+let lastCustomerDisplayAt = null
+const HARDWARE_SETTING_KEYS = ['scannerEnabled', 'autoPrintReceipt', 'receiptSize', 'thermalPrinter',
+  'customerDisplayEnabled', 'customerDisplayFullscreen', 'customerDisplayId']
 let backupTimer
 let lockTimer
 const canManage = () => ["owner", "admin"].includes(activeUser?.role)
@@ -589,11 +594,148 @@ function registerIpc() {
     audit('Settings updated', 'Business settings')
     return true
   })
+  register('hardware:get', ['owner', 'admin', 'cashier'], () => hardwareSettings())
+  register('hardware:set', ['owner', 'admin'], ({ values }) => {
+    if (!values || typeof values !== 'object' || Array.isArray(values)) throw new Error('Invalid hardware settings')
+    const allowed = Object.fromEntries(Object.entries(values).filter(([key]) => HARDWARE_SETTING_KEYS.includes(key))
+      .map(([key, value]) => [key, text(String(value ?? ''), 'hardware setting', 200)]))
+    if (allowed.receiptSize && !['58mm', '80mm'].includes(allowed.receiptSize)) throw new Error('Select a 58mm or 80mm receipt width')
+    for (const toggle of ['scannerEnabled', 'autoPrintReceipt', 'customerDisplayEnabled', 'customerDisplayFullscreen']) {
+      if (allowed[toggle] !== undefined) allowed[toggle] = allowed[toggle] === '1' ? '1' : '0'
+    }
+    const save = db.prepare('INSERT INTO settings(key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value')
+    db.transaction(() => Object.entries(allowed).forEach(([key, value]) => save.run(key, value)))()
+    audit('Hardware settings updated', Object.keys(allowed).join(', ') || 'No changes')
+    if (allowed.customerDisplayEnabled === '1') createCustomerDisplayWindow()
+    if (allowed.customerDisplayEnabled === '0') closeCustomerDisplayWindow()
+    if (allowed.customerDisplayId !== undefined && customerDisplayWindow) {
+      closeCustomerDisplayWindow()
+      if (settingValue('customerDisplayEnabled') === '1') createCustomerDisplayWindow()
+    }
+    if (allowed.customerDisplayFullscreen !== undefined && customerDisplayWindow) {
+      try { customerDisplayWindow.setFullscreen?.(allowed.customerDisplayFullscreen === '1') } catch { /* noop */ }
+    }
+    return hardwareSettings()
+  })
+  register('displays:list', ['owner', 'admin', 'cashier'], () => listDisplays())
+  register('printers:list', ['owner', 'admin', 'cashier'], async () => {
+    try {
+      const printers = await (mainWindow?.webContents?.getPrintersAsync?.() || [])
+      return (Array.isArray(printers) ? printers : []).map(printer => ({
+        name: printer.name, displayName: printer.displayName || printer.name,
+        description: printer.description || '', isDefault: Boolean(printer.isDefault), status: printer.status ?? null
+      }))
+    } catch { return [] }
+  })
+  register('customerDisplay:update', ['owner', 'admin', 'cashier'], payload => {
+    forwardCustomerDisplayState(sanitizeCustomerDisplayState(payload || {}))
+    return true
+  })
+  register('customerDisplay:state', ['owner', 'admin', 'cashier', 'technician'], () =>
+    lastCustomerDisplayState || sanitizeCustomerDisplayState({ mode: 'welcome' }))
+  register('customerDisplay:open', ['owner', 'admin'], () => {
+    createCustomerDisplayWindow()
+    return { open: true }
+  })
+  register('customerDisplay:close', ['owner', 'admin'], () => {
+    closeCustomerDisplayWindow()
+    return { open: false }
+  })
+  register('customerDisplay:status', ['owner', 'admin', 'cashier'], () => ({
+    open: Boolean(customerDisplayWindow && !customerDisplayWindow.isDestroyed?.()),
+    displays: listDisplays(),
+    mode: lastCustomerDisplayState?.mode || 'welcome',
+    lastUpdatedAt: lastCustomerDisplayAt
+  }))
   register('stock:movements', ['owner', 'admin'], ({ productId }) =>
     rows(`SELECT * FROM stock_movements WHERE product_id=? ORDER BY id DESC LIMIT 100`, number(productId, 'product id', 1)))
   register('audit:list', ['owner'], () => rows(`SELECT a.*,u.name user FROM activity_log a LEFT JOIN users u ON u.id=a.user_id
     ORDER BY a.id DESC LIMIT 200`))
   registerExtensions({ register, auth, getDb: () => db, getUser: () => activeUser, app, dialog, shell, safeStorage, audit, now, text, number, rows, one, availableStock, reservedStock, canManage, imageData, createSale })
+}
+
+const settingValue = key => { try { return one("SELECT value FROM settings WHERE key=?", key)?.value || '' } catch { return '' } }
+function hardwareSettings() {
+  return Object.fromEntries(HARDWARE_SETTING_KEYS.map(key => [key, settingValue(key)]))
+}
+function sanitizeCustomerDisplayState(payload = {}) {
+  const moneyValue = value => { const parsed = Number(value); return Number.isFinite(parsed) && parsed > 0 ? Math.round(parsed * 100) / 100 : 0 }
+  const textValue = (value, max = 120) => String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, max)
+  const items = Array.isArray(payload.items) ? payload.items.slice(0, 100).map(item => ({
+    name: textValue(item?.name, 90) || 'Item',
+    quantity: Math.max(0, Math.min(100000, Number(item?.quantity) || 0)),
+    unitPrice: moneyValue(item?.unitPrice)
+  })) : []
+  return {
+    mode: ['welcome', 'checkout', 'complete'].includes(payload.mode) ? payload.mode : 'welcome',
+    branding: {
+      name: textValue(payload.branding?.name, 80) || 'Bishop Technologies',
+      tagline: textValue(payload.branding?.tagline, 120),
+      phone: textValue(payload.branding?.phone, 40)
+    },
+    items,
+    subtotal: moneyValue(payload.subtotal),
+    discount: moneyValue(payload.discount),
+    serviceCharge: moneyValue(payload.serviceCharge),
+    total: moneyValue(payload.total),
+    paymentMethod: textValue(payload.paymentMethod, 30),
+    paidAmount: moneyValue(payload.paidAmount),
+    change: moneyValue(payload.change),
+    invoiceNo: textValue(payload.invoiceNo, 40)
+  }
+}
+function listDisplays() {
+  try {
+    return (screen?.getAllDisplays?.() || []).map(display => ({
+      id: String(display.id), label: display.label || ('Display ' + display.id),
+      isPrimary: Boolean(display.isPrimary), width: display.workArea?.width || display.bounds?.width || 0,
+      height: display.workArea?.height || display.bounds?.height || 0
+    }))
+  } catch { return [] }
+}
+function pickCustomerDisplayTarget() {
+  const displays = screen?.getAllDisplays?.() || []
+  if (!displays.length) return null
+  const savedId = settingValue('customerDisplayId')
+  return displays.find(display => String(display.id) === savedId) || displays.find(display => !display.isPrimary) || displays[0]
+}
+function loadCustomerDisplayRenderer(win) {
+  if (!app.isPackaged && process.env.BISHOP_USE_DIST !== '1') win.loadURL('http://127.0.0.1:5173/#customer-display')
+  else win.loadFile(path.join(__dirname, '..', 'dist', 'index.html'), { hash: 'customer-display' })
+}
+function forwardCustomerDisplayState(state) {
+  lastCustomerDisplayState = state
+  lastCustomerDisplayAt = now()
+  try { customerDisplayWindow?.webContents.send?.('customer-display:update', state) } catch { /* display may be closing */ }
+}
+function createCustomerDisplayWindow() {
+  if (customerDisplayWindow && !customerDisplayWindow.isDestroyed?.()) {
+    try { customerDisplayWindow.focus?.() } catch { /* noop */ }
+    return customerDisplayWindow
+  }
+  const target = pickCustomerDisplayTarget()
+  const bounds = target?.workArea || target?.bounds || { x: 0, y: 0, width: 1280, height: 800 }
+  const fullscreen = settingValue('customerDisplayFullscreen') === '1'
+  const win = new BrowserWindow({
+    x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height,
+    fullscreen, frame: !fullscreen, title: 'Bishop Technologies — Customer Display',
+    backgroundColor: '#081736', autoHideMenuBar: true,
+    icon: path.join(__dirname, '..', 'dist', 'bishop.ico'),
+    webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true }
+  })
+  customerDisplayWindow = win
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  win.webContents.on('will-navigate', (event, url) => { const allowed = url === rendererUrl() || url.startsWith(rendererUrl() + '#'); if (!allowed) event.preventDefault() })
+  win.webContents.on?.('did-finish-load', () => { if (lastCustomerDisplayState) forwardCustomerDisplayState(lastCustomerDisplayState) })
+  win.on?.('closed', () => { if (customerDisplayWindow === win) customerDisplayWindow = null })
+  loadCustomerDisplayRenderer(win)
+  if (fullscreen) { try { win.setBounds?.(bounds) } catch { /* noop */ } }
+  return win
+}
+function closeCustomerDisplayWindow() {
+  const win = customerDisplayWindow
+  customerDisplayWindow = null
+  try { win?.close?.() } catch { /* noop */ }
 }
 
 function rendererUrl() {
@@ -668,7 +810,14 @@ else app.whenReady().then(async () => {
   powerMonitor?.on('suspend', () => auth.lock())
   registerIpc()
   createWindow()
-  app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow() })
+  screen?.on?.('display-added', () => { if (settingValue('customerDisplayEnabled') === '1') createCustomerDisplayWindow() })
+  screen?.on?.('display-removed', () => {
+    if (!customerDisplayWindow) return
+    const target = pickCustomerDisplayTarget()
+    if (target) { try { customerDisplayWindow.setBounds?.(target.workArea || target.bounds) } catch { /* noop */ } }
+  })
+  if (settingValue('customerDisplayEnabled') === '1') createCustomerDisplayWindow()
+  app.on('activate', () => { if (!mainWindow) createWindow() })
 }).catch(error => {
   dialog.showErrorBox('BISHOP POS failed to start', error instanceof Error ? error.message : String(error))
   app.quit()

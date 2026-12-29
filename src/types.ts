@@ -1,6 +1,19 @@
 export type Role = 'owner' | 'admin' | 'cashier' | 'technician'
 export type Row = Record<string, unknown>
-export type FeaturePage = 'quotes' | 'diagnostics' | 'quality' | 'warranties' | 'cash' | 'activity' | 'restock' | 'prices'
+export type FeaturePage = 'quotes' | 'diagnostics' | 'quality' | 'warranties' | 'cash' | 'activity' | 'restock' | 'prices' | 'hardware'
+export interface CustomerDisplayState {
+  mode: 'welcome' | 'checkout' | 'complete'
+  branding: { name: string; tagline: string; phone: string }
+  items: { name: string; quantity: number; unitPrice: number }[]
+  subtotal: number; discount: number; serviceCharge: number; total: number
+  paymentMethod: string; paidAmount: number; change: number; invoiceNo: string
+}
+export interface HardwareSettings extends Record<string, string | undefined> {
+  scannerEnabled?: string; autoPrintReceipt?: string; receiptSize?: string; thermalPrinter?: string
+  customerDisplayEnabled?: string; customerDisplayFullscreen?: string; customerDisplayId?: string
+}
+export interface DisplayInfo { id: string; label: string; isPrimary: boolean; width: number; height: number }
+export interface PrinterInfo { name: string; displayName: string; description: string; isDefault: boolean; status: number | null }
 export interface SearchHit { id: number; title: string; detail: string; kind: 'Product' | 'Customer' | 'Invoice' | 'Repair'; category?: string }
 export interface Restock {
   recommendations: { id: number; name: string; sku: string; quantity: number; recommend: number; cost: number; priority: string }[]
@@ -204,6 +217,7 @@ export interface Summary {
 
 export interface BishopApi {
   request<T>(channel: string, payload?: Row): Promise<T>
+  onCustomerDisplay(callback: (state: CustomerDisplayState) => void): () => void
   onLock(callback: (challenge: SignInChallenge | null) => void): () => void
   onPasswordRequired(callback: () => void): () => void
   authStatus(): Promise<AuthStatus>

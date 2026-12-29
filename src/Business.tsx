@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
-import { ArrowRight, CalendarClock, Check, Copy, FileSpreadsheet, MessageCircle, Plus, Search, ShieldCheck, Sparkles, X } from 'lucide-react'
-import type { Customer, CustomerProfile, PriceBatch, PricePreviewRow, Product, Quote, QuoteLine, Repair, RepairService, Restock, Role, Row, SaleDetail, SearchHit } from './types'
+import { ArrowRight, CalendarClock, Check, Copy, FileSpreadsheet, MessageCircle, MonitorSmartphone, Plus, Printer, ScanBarcode, Search, ShieldCheck, Sparkles, X } from 'lucide-react'
+import type { Customer, CustomerProfile, DisplayInfo, HardwareSettings, PriceBatch, PricePreviewRow, PrinterInfo, Product, Quote, QuoteLine, Repair, RepairService, Restock, Role, Row, SaleDetail, SearchHit } from './types'
+import { CustomerDisplay } from './CustomerDisplay'
 import { Badge, Empty, Field, Heading, InlineError, Modal, Output, Save, Select, Skeleton, Table, TextArea } from './ui'
 import { dateOnly, dateTime, formValues, manager, messageOf, money, str, today, useWork } from './ui-helpers'
 import { devices, methods } from './repair-options'
@@ -619,6 +620,99 @@ function ServiceEditor({ service, onClose, onSaved }: { service?: RepairService;
       <InlineError message={error} /><Save busy={busy}>Save service</Save>
     </form>
   </Modal>
+}
+
+export function HardwarePage({ role }: { role: Role }) {
+  const [values, setValues] = useState<HardwareSettings>({})
+  const [printers, setPrinters] = useState<PrinterInfo[]>([])
+  const [displays, setDisplays] = useState<DisplayInfo[]>([])
+  const [displayStatus, setDisplayStatus] = useState<{ open: boolean; mode: string; lastUpdatedAt: string | null } | null>(null)
+  const [notice, setNotice] = useState('')
+  const { error, busy, perform } = useWork()
+  const refresh = useCallback(async () => {
+    const [hardwareRows, printerRows, displayRows, status] = await Promise.all([
+      window.bishop.request<HardwareSettings>('hardware:get'),
+      window.bishop.request<PrinterInfo[]>('printers:list'),
+      window.bishop.request<DisplayInfo[]>('displays:list'),
+      window.bishop.request<{ open: boolean; mode: string; lastUpdatedAt: string | null }>('customerDisplay:status')
+    ])
+    setValues(hardwareRows); setPrinters(printerRows); setDisplays(displayRows); setDisplayStatus(status)
+  }, [])
+  useEffect(() => { void perform(refresh) }, [perform, refresh])
+  if (!manager(role)) return <><Heading title="Hardware Settings" description="Barcode scanner, thermal printer and customer display." />
+    <Empty title="Manager access required" detail="Only owners and admins can change hardware settings." /></>
+  const setValue = (key: keyof HardwareSettings, value: string) => setValues(current => ({ ...current, [key]: value }))
+  const save = () => void perform(async () => {
+    const saved = await window.bishop.request<HardwareSettings>('hardware:set', { values })
+    setValues(saved); setNotice('Hardware settings saved')
+    setDisplayStatus(await window.bishop.request('customerDisplay:status'))
+  })
+  const testPrint = () => void perform(async () => {
+    await window.bishop.request('documents:output', { kind: 'test-receipt', mode: 'thermal', silentPrint: true })
+    setNotice('Test receipt sent to the printer')
+  })
+  const toggleDisplayWindow = (open: boolean) => void perform(async () => {
+    await window.bishop.request(open ? 'customerDisplay:open' : 'customerDisplay:close')
+    setDisplayStatus(await window.bishop.request('customerDisplay:status'))
+    setNotice(open ? 'Customer display opened' : 'Customer display closed')
+  })
+  const selectedPrinterFound = !values.thermalPrinter || printers.some(printer => printer.name === values.thermalPrinter)
+  const toggle = (label: string, key: keyof HardwareSettings, defaultOn = false) =>
+    <label className="checkbox-field"><input type="checkbox" checked={values[key] ? values[key] === '1' : defaultOn}
+      onChange={event => setValue(key, event.target.checked ? '1' : '0')} /> {label}</label>
+  return <><Heading title="Hardware Settings" description="Barcode scanner, thermal receipt printer and the customer-facing second monitor." />
+    <InlineError message={error} />{notice && <p role="status">{notice}</p>}
+    <section className="feature-stack">
+      <div className="panel feature-panel"><div className="panel-heading"><div><h2><ScanBarcode size={18} /> Barcode scanner</h2>
+        <p>USB keyboard-wedge (HID) scanners are detected automatically on the POS screen — rapid scan bursts ending with Enter add the product and increase quantity on repeat scans. No need to click the search box first.</p></div>
+        <Badge status={values.scannerEnabled === '0' ? 'Disabled' : 'Ready'} /></div>
+        {toggle('Scanner auto-scan enabled', 'scannerEnabled', true)}
+        <p className="muted">Unknown barcodes show a notice on the POS with a one-tap “Register this product” option. Last scan is processed on the POS screen only.</p></div>
+      <div className="panel feature-panel"><div className="panel-heading"><div><h2><Printer size={18} /> Thermal receipt printer</h2>
+        <p>Windows printer driver printing (ESC/POS compatible). Choose the receipt printer once — silent auto-print sends receipts straight to it.</p></div>
+        <Badge status={selectedPrinterFound ? (values.thermalPrinter ? 'Connected' : 'System default') : 'Not found'} /></div>
+        <div className="form-grid">
+          <Select label="Receipt printer" name="thermalPrinter" value={values.thermalPrinter || ''}
+            onChange={value => setValue('thermalPrinter', value)}
+            options={[{ value: '', label: printers.length ? 'System default printer' : 'No printers detected' },
+              ...printers.map(printer => ({ value: printer.name, label: printer.displayName + (printer.isDefault ? ' (default)' : '') }))]} />
+          <Select label="Paper width" name="receiptSize" value={values.receiptSize === '58mm' ? '58mm' : '80mm'}
+            onChange={value => setValue('receiptSize', value)} options={['58mm', '80mm']} />
+        </div>
+        {toggle('Print receipt automatically after each completed sale', 'autoPrintReceipt')}
+        <div className="actions" style={{ marginTop: 10 }}><button className="button secondary" disabled={busy} onClick={testPrint}><Printer size={15} /> Test print</button></div>
+        <p className="muted">A disconnected printer never fails a saved sale — the receipt can be reprinted from the invoice at any time.</p></div>
+      <div className="panel feature-panel"><div className="panel-heading"><div><h2><MonitorSmartphone size={18} /> Customer display (second monitor)</h2>
+        <p>Welcome screen when idle, live checkout while scanning, and a payment-success screen after each sale. Only customer-safe totals are shown — never costs, stock or profit.</p></div>
+        <Badge status={displayStatus?.open ? 'Open' : 'Closed'} /></div>
+        <div className="form-grid">
+          <Select label="Customer display monitor" name="customerDisplayId" value={values.customerDisplayId || ''}
+            onChange={value => setValue('customerDisplayId', value)}
+            options={[{ value: '', label: displays.length > 1 ? 'Automatic (second monitor)' : 'Primary monitor (only one detected)' },
+              ...displays.map(display => ({ value: display.id, label: `${display.label} — ${display.width}×${display.height}${display.isPrimary ? ' (cashier)' : ''}` }))]} />
+        </div>
+        {toggle('Enable customer display', 'customerDisplayEnabled')}
+        {toggle('Fullscreen on the customer monitor', 'customerDisplayFullscreen')}
+        <div className="actions" style={{ marginTop: 10 }}>
+          <button className="button primary" disabled={busy} onClick={() => toggleDisplayWindow(true)}>Open customer display</button>
+          <button className="button secondary" disabled={busy || !displayStatus?.open} onClick={() => toggleDisplayWindow(false)}>Close</button>
+        </div>
+        <h3 style={{ marginTop: 18 }}>Display preview (sample checkout)</h3>
+        <div className="hardware-preview"><CustomerDisplay preview /></div></div>
+      <div className="panel feature-panel"><h2>Hardware diagnostics</h2>
+        <dl className="details-grid">
+          <div><dt>Barcode scanner</dt><dd>{values.scannerEnabled === '0' ? 'Auto-scan disabled in settings' : 'Keyboard-wedge listening on POS screen'}</dd></div>
+          <div><dt>Printers detected</dt><dd>{printers.length ? printers.map(printer => printer.displayName).join(', ') : 'None detected — check USB/network connection'}</dd></div>
+          <div><dt>Selected receipt printer</dt><dd>{values.thermalPrinter ? (selectedPrinterFound ? values.thermalPrinter : values.thermalPrinter + ' (not found — reconnect it)') : 'System default'}</dd></div>
+          <div><dt>Paper width</dt><dd>{values.receiptSize === '58mm' ? '58mm' : '80mm'}</dd></div>
+          <div><dt>Monitors detected</dt><dd>{displays.length || 'Unknown in this environment'}</dd></div>
+          <div><dt>Customer display window</dt><dd>{displayStatus?.open ? 'Open' : 'Closed'} · Mode: {displayStatus?.mode || 'welcome'}{displayStatus?.lastUpdatedAt ? ' · Last sync ' + dateTime(displayStatus.lastUpdatedAt) : ''}</dd></div>
+        </dl>
+        <div className="actions"><button className="button secondary" disabled={busy} onClick={() => void perform(refresh)}>Refresh diagnostics</button>
+          <button className="button primary" disabled={busy} onClick={save}><Check size={15} /> Save hardware settings</button></div>
+      </div>
+    </section>
+  </>
 }
 
 export function BackupPage({ onRestored }: { onRestored: () => void }) {

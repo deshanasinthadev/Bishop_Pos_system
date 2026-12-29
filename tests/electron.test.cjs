@@ -453,6 +453,39 @@ test('SQLite sale, stock, profit, role boundaries, repairs and backup', async (t
     await invoke('auth:login', { username: 'owner', password: 'secure-password-01' })
   })
 
+  await t.test('hardware settings, customer display sync and printer test handling', async () => {
+    assert.equal((await invoke('auth:status')).user.username, 'owner')
+    let hardware = await invoke('hardware:get')
+    assert.equal(hardware.scannerEnabled, '')
+    hardware = await invoke('hardware:set', { values: { scannerEnabled: '1', autoPrintReceipt: '1', receiptSize: '58mm',
+      thermalPrinter: 'Test Printer 80', customerDisplayEnabled: '0', customerDisplayFullscreen: '1', customerDisplayId: '123', evilKey: 'x' } })
+    assert.equal(hardware.receiptSize, '58mm')
+    assert.equal(hardware.thermalPrinter, 'Test Printer 80')
+    assert.equal(hardware.evilKey, undefined)
+    await assert.rejects(() => invoke('hardware:set', { values: { receiptSize: 'A4' } }), /58mm or 80mm/)
+    assert.deepEqual(await invoke('displays:list'), [])
+    assert.deepEqual(await invoke('printers:list'), [])
+    await invoke('customerDisplay:update', { mode: 'checkout', branding: { name: 'Bishop Technologies' },
+      items: [{ name: 'USB-C charger', quantity: 2, unitPrice: 130, cost: 9999, buying_price: 1 }],
+      subtotal: 260, discount: 10, total: 250, paymentMethod: 'Cash', paidAmount: 300, change: 50, invoiceNo: 'INV-TEST', secret: 'no' })
+    const state = await invoke('customerDisplay:state')
+    assert.equal(state.mode, 'checkout')
+    assert.equal(state.items[0].name, 'USB-C charger')
+    assert.equal(state.items[0].cost, undefined)
+    assert.equal(state.secret, undefined)
+    assert.equal(state.total, 250)
+    assert.equal(state.change, 50)
+    const opened = await invoke('customerDisplay:open')
+    assert.equal(opened.open, true)
+    const status = await invoke('customerDisplay:status')
+    assert.equal(status.open, true)
+    assert.equal(status.mode, 'checkout')
+    const closed = await invoke('customerDisplay:close')
+    assert.equal(closed.open, false)
+    await assert.rejects(() => invoke('documents:output', { kind: 'test-receipt', mode: 'thermal', silentPrint: true }), /Thermal printing failed/)
+    await invoke('hardware:set', { values: { autoPrintReceipt: '0', thermalPrinter: '', receiptSize: '80mm' } })
+  })
+
   await t.test('diagnostic edits, staff permissions and timed screen lock', async () => {
     const defaultRule = await invoke('diagnostics:run', { device: 'Laptop', fault: 'Charging problems' })
     assert.match(defaultRule.sequence, /compatible charger/)
