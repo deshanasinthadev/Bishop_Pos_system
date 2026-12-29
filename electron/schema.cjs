@@ -356,7 +356,18 @@ function repairNullMoney(db) {
 
 function migrate(db, backup, existing) {
   const version = db.raw.exec('PRAGMA user_version')[0].values[0][0]
-  if (version > migrations.at(-1)[0]) throw new Error('This database was created by a newer version of BISHOP POS')
+  if (version > migrations.at(-1)[0]) {
+    // Database written by a newer (e.g. locally customized) build. Refusing to
+    // start would leave the shop with no working app at all, so back the file
+    // up first, apply the NULL repair, and continue without running migrations.
+    // Columns/tables added by the newer build are simply ignored.
+    console.warn(`Database schema version ${version} is newer than this build (${migrations.at(-1)[0]}); opening it without migrations after a backup.`)
+    if (existing) {
+      try { backup('before-newer-version-open') } catch { /* best-effort: no migrations will touch the file */ }
+      repairNullMoney(db)
+    }
+    return
+  }
   const pending = migrations.filter(([target]) => target > version)
   if (existing) {
     if (pending.length) backup('before-migration')

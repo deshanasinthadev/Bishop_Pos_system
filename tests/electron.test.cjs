@@ -560,7 +560,9 @@ test('SQLite sale, stock, profit, role boundaries, repairs and backup', async (t
     printSucceeds = true
     assert.equal(await invoke('documents:output', { kind: 'invoice', id: blankSale.id, mode: 'thermal', silentPrint: true }), true)
     // Legacy databases can already contain NULL prices (imports with blank
-    // cells on older builds). Reopening must repair them and sales must work.
+    // cells on older builds), and a locally customized build may have bumped
+    // the schema version past this build. Reopening must repair the NULLs,
+    // tolerate the newer version, and sales must work.
     appEvents.get('before-quit')()
     const poisoned = new SQL.Database(new Uint8Array(fs.readFileSync(path.join(dataDir, 'bishop-pos.sqlite'))))
     const storedCost = poisoned.prepare('SELECT unit_cost FROM sale_items WHERE sale_id=?')
@@ -568,6 +570,7 @@ test('SQLite sale, stock, profit, role boundaries, repairs and backup', async (t
     assert.equal(storedCost.step() && storedCost.getAsObject().unit_cost, 0)
     storedCost.free()
     poisoned.run("UPDATE products SET buying_price=NULL, selling_price=NULL WHERE sku='BLANK-001'")
+    poisoned.run('PRAGMA user_version = 99')
     fs.writeFileSync(path.join(dataDir, 'bishop-pos.sqlite'), Buffer.from(poisoned.export()))
     poisoned.close()
     delete require.cache[require.resolve('../electron/main.cjs')]
