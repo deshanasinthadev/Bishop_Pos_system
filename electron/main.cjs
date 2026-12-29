@@ -243,6 +243,8 @@ async function initializeDatabase() {
         })()
         console.log(`Owner password reset for ${String(owner.username).toLowerCase()}. Sign in, change the password, then unset BISHOP_RESET_OWNER_PASSWORD.`)
       }
+      const accounts = rows('SELECT username, role, active FROM users ORDER BY id')
+      console.log('Accounts in this database:', accounts.length ? accounts.map(account => `${account.username} (${account.role}${account.active ? '' : ', disabled'})`).join(' · ') : '(none — use the setup screen)')
     } catch (error) { console.warn('Owner password reset skipped:', error.message) }
   }
   const defaults = {
