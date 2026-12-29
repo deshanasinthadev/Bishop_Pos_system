@@ -793,7 +793,15 @@ if (!singleInstance) app.quit()
 else app.whenReady().then(async () => {
   auth = createAuth({ app, safeStorage, getDb: () => db, getUser: () => activeUser,
     setUser: user => { activeUser = user }, audit, now,
-    onLock: challenge => mainWindow?.webContents.send?.('auth:locked', challenge),
+    onLock: challenge => {
+      mainWindow?.webContents.send?.('auth:locked', challenge)
+      try {
+        forwardCustomerDisplayState(sanitizeCustomerDisplayState({
+          mode: 'welcome',
+          branding: { name: settingValue('businessName'), tagline: settingValue('businessTagline'), phone: settingValue('phone') }
+        }))
+      } catch { /* customer display is optional */ }
+    },
     onPasswordRequired: () => mainWindow?.webContents.send?.('auth:password-required') })
   platform = createPlatform({ app, dialog, getDb: () => db, getUser: () => activeUser,
     auth, audit, now, getSql: () => SQL, initialize: initializeDatabase })

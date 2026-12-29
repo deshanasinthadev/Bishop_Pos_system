@@ -22,10 +22,22 @@ test('SQLite sale, stock, profit, role boundaries, repairs and backup', async (t
   }
   class BrowserWindow {
     constructor() {
-      this.webContents = { setWindowOpenHandler() {}, on() {} }
+      this.webContents = {
+        setWindowOpenHandler() {}, on() {}, send() {},
+        printToPDF: async () => Buffer.from('%PDF-fake-content-for-integration-tests'),
+        print: (_options, callback) => callback(true),
+        getPrintersAsync: async () => [{ name: 'Test Printer', displayName: 'Test Printer', description: '', isDefault: true, status: 0 }]
+      }
     }
     loadFile() {}
     loadURL() {}
+    destroy() {}
+    on() {}
+    close() {}
+    focus() {}
+    isDestroyed() { return false }
+    setBounds() {}
+    setFullscreen() {}
     static getAllWindows() { return [] }
   }
   const electron = {
@@ -464,7 +476,9 @@ test('SQLite sale, stock, profit, role boundaries, repairs and backup', async (t
     assert.equal(hardware.evilKey, undefined)
     await assert.rejects(() => invoke('hardware:set', { values: { receiptSize: 'A4' } }), /58mm or 80mm/)
     assert.deepEqual(await invoke('displays:list'), [])
-    assert.deepEqual(await invoke('printers:list'), [])
+    const printerList = await invoke('printers:list')
+    assert.equal(printerList.length, 1)
+    assert.equal(printerList[0].name, 'Test Printer')
     await invoke('customerDisplay:update', { mode: 'checkout', branding: { name: 'Bishop Technologies' },
       items: [{ name: 'USB-C charger', quantity: 2, unitPrice: 130, cost: 9999, buying_price: 1 }],
       subtotal: 260, discount: 10, total: 250, paymentMethod: 'Cash', paidAmount: 300, change: 50, invoiceNo: 'INV-TEST', secret: 'no' })
@@ -482,8 +496,43 @@ test('SQLite sale, stock, profit, role boundaries, repairs and backup', async (t
     assert.equal(status.mode, 'checkout')
     const closed = await invoke('customerDisplay:close')
     assert.equal(closed.open, false)
-    await assert.rejects(() => invoke('documents:output', { kind: 'test-receipt', mode: 'thermal', silentPrint: true }), /Thermal printing failed/)
+    assert.equal(await invoke('documents:output', { kind: 'test-receipt', mode: 'thermal', silentPrint: true }), true)
     await invoke('hardware:set', { values: { autoPrintReceipt: '0', thermalPrinter: '', receiptSize: '80mm' } })
+  })
+
+  await t.test('whatsapp sharing, assignment pdf, price export, BOM import and lock privacy', async () => {
+    assert.equal((await invoke('auth:status')).user.username, 'owner')
+    const job = (await invoke('repairs:list', { search: 'HP-001' }))[0]
+    assert.ok(job)
+    const share = await invoke('repairs:whatsappShare', { repairId: job.id, template: 'Job Received', photoIds: [] })
+    assert.ok(String(share.pdfPath).includes('Repair Job Cards'))
+    assert.equal(fs.readFileSync(share.pdfPath).subarray(0, 4).toString(), '%PDF')
+    let history = await invoke('repairs:shareHistory', { repairId: job.id })
+    assert.ok(history.some(row => row.template === 'Job Received' && row.kind === 'customer'))
+    const assignment = await invoke('repairs:assignmentSave', { repairId: job.id, technicianName: 'Share Tech',
+      phone: '0712223333', whatsappNumber: '0712223333', agreedCost: 5000 })
+    const sent = await invoke('repairs:assignmentShare', { assignmentId: assignment.id, photoIds: [] })
+    assert.ok(sent.pdfPath)
+    assert.equal(sent.includesCustomerContact, false)
+    const detailAfterShare = await invoke('repairs:detail', { id: job.id })
+    assert.equal(detailAfterShare.assignments.find(item => item.id === assignment.id).status, 'Sent to Technician')
+    history = await invoke('repairs:shareHistory', { repairId: job.id })
+    assert.ok(history.some(row => row.kind === 'technician' && row.assignment_id === assignment.id))
+    assert.equal(await invoke('documents:output', { kind: 'repair-assignment', id: assignment.id, mode: 'pdf' }), true)
+    assert.equal(await invoke('documents:output', { kind: 'invoice', id: 1, mode: 'pdf' }), true)
+    assert.equal(await invoke('prices:export', { kind: 'products' }), true)
+    assert.equal(await invoke('prices:export', { kind: 'services', template: true }), true)
+    const bomCsv = path.join(dataDir, 'bom-prices.csv')
+    fs.writeFileSync(bomCsv, '\ufeffProduct ID,SKU,Selling Price\n1,CHG-001,140\n')
+    openPath = bomCsv
+    const bomPreview = await invoke('prices:importPreview', { kind: 'products' })
+    assert.equal(bomPreview.summary.ready, 1)
+    assert.equal(bomPreview.summary.errors, 0)
+    await invoke('customerDisplay:update', { mode: 'checkout', items: [{ name: 'X', quantity: 1, unitPrice: 10 }], total: 10 })
+    assert.equal((await invoke('customerDisplay:state')).mode, 'checkout')
+    await invoke('auth:lock')
+    await invoke('auth:login', { username: 'owner', password: 'secure-password-01' })
+    assert.equal((await invoke('customerDisplay:state')).mode, 'welcome')
   })
 
   await t.test('diagnostic edits, staff permissions and timed screen lock', async () => {

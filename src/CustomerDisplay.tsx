@@ -44,9 +44,9 @@ export function CustomerDisplay({ preview = false }: { preview?: boolean }) {
   useEffect(() => {
     if (preview) return
     let alive = true
-    window.bishop.request<CustomerDisplayState>('customerDisplay:state')
-      .then(value => { if (alive && value) setState(value) }).catch(() => {})
-    const unsubscribe = window.bishop.onCustomerDisplay?.(value => { if (value) setState(value) })
+    window.bishop?.request<CustomerDisplayState>('customerDisplay:state')
+      ?.then(value => { if (alive && value) setState(value) }).catch(() => {})
+    const unsubscribe = window.bishop?.onCustomerDisplay?.(value => { if (value) setState(value) })
     return () => { alive = false; unsubscribe?.() }
   }, [preview])
   const { branding } = state

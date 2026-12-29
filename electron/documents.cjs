@@ -465,7 +465,7 @@ function registerDocuments(api) {
     const base = model.normalize('NFKD').replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-|-$/g, '').toUpperCase()
     return `IPH-${base}-${type === 'Back Covers' ? 'BC' : 'TG'}`
   }
-  const parseCSVRows = file => fs.readFileSync(file, 'utf8').split(/\r?\n/)
+  const parseCSVRows = file => fs.readFileSync(file, 'utf8').replace(/^\ufeff/, '').split(/\r?\n/)
     .filter(line => line.trim())
     .map(line => line.match(/("([^"]|"")*"|[^,]*)(,|$)/g)?.map(cell => {
       const value = cell.endsWith(',') ? cell.slice(0, -1) : cell
