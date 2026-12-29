@@ -13,6 +13,7 @@ test('SQLite sale, stock, profit, role boundaries, repairs and backup', async (t
   const appEvents = new Map()
   let backupPath = path.join(dataDir, 'backup.sqlite')
   let openPath = backupPath
+  let printSucceeds = true
   const app = {
     whenReady: () => Promise.resolve(),
     getPath: () => dataDir,
@@ -25,7 +26,7 @@ test('SQLite sale, stock, profit, role boundaries, repairs and backup', async (t
       this.webContents = {
         setWindowOpenHandler() {}, on() {}, send() {},
         printToPDF: async () => Buffer.from('%PDF-fake-content-for-integration-tests'),
-        print: (_options, callback) => callback(true),
+        print: (_options, callback) => printSucceeds ? callback(true) : callback(false, 'No printers available on the network'),
         getPrintersAsync: async () => [{ name: 'Test Printer', displayName: 'Test Printer', description: '', isDefault: true, status: 0 }]
       }
     }
@@ -533,6 +534,56 @@ test('SQLite sale, stock, profit, role boundaries, repairs and backup', async (t
     await invoke('auth:lock')
     await invoke('auth:login', { username: 'owner', password: 'secure-password-01' })
     assert.equal((await invoke('customerDisplay:state')).mode, 'welcome')
+  })
+
+  await t.test('blank-price imports, legacy NULL prices and silent printer failure', async () => {
+    const blankCsv = path.join(dataDir, 'blank-prices.csv')
+    fs.writeFileSync(blankCsv, 'name,sku,category,buyingPrice,sellingPrice,quantity\nBlank Price Cable,BLANK-001,Mobile,,,10\n')
+    openPath = blankCsv
+    const imported = await invoke('spreadsheet:import')
+    assert.equal(imported.added, 1)
+    openPath = backupPath
+    const blank = (await invoke('products:list', { search: 'BLANK-001', category: '' })).find(product => product.sku === 'BLANK-001')
+    assert.ok(blank)
+    assert.equal(blank.buying_price, 0)
+    assert.equal(blank.selling_price, 0)
+    await invoke('products:save', { id: blank.id, name: blank.name, sku: blank.sku, category: blank.category,
+      buyingPrice: 0, sellingPrice: 50, quantity: 10, minQuantity: 3, warrantyMonths: 0 })
+    const blankSale = await invoke('sales:create', {
+      items: [{ productId: blank.id, quantity: 1 }],
+      payments: [{ method: 'Cash', amount: 50 }]
+    })
+    assert.ok(blankSale.id)
+    printSucceeds = false
+    assert.equal(await invoke('documents:output', { kind: 'invoice', id: blankSale.id, mode: 'thermal', silentPrint: true }), false)
+    assert.equal(await invoke('documents:output', { kind: 'test-receipt', mode: 'thermal', silentPrint: true }), false)
+    printSucceeds = true
+    assert.equal(await invoke('documents:output', { kind: 'invoice', id: blankSale.id, mode: 'thermal', silentPrint: true }), true)
+    // Legacy databases can already contain NULL prices (imports with blank
+    // cells on older builds). Reopening must repair them and sales must work.
+    appEvents.get('before-quit')()
+    const poisoned = new SQL.Database(new Uint8Array(fs.readFileSync(path.join(dataDir, 'bishop-pos.sqlite'))))
+    const storedCost = poisoned.prepare('SELECT unit_cost FROM sale_items WHERE sale_id=?')
+    storedCost.bind([blankSale.id])
+    assert.equal(storedCost.step() && storedCost.getAsObject().unit_cost, 0)
+    storedCost.free()
+    poisoned.run("UPDATE products SET buying_price=NULL, selling_price=NULL WHERE sku='BLANK-001'")
+    fs.writeFileSync(path.join(dataDir, 'bishop-pos.sqlite'), Buffer.from(poisoned.export()))
+    poisoned.close()
+    delete require.cache[require.resolve('../electron/main.cjs')]
+    require('../electron/main.cjs')
+    await new Promise(resolve => setImmediate(resolve))
+    await invoke('auth:login', { username: 'owner', password: 'secure-password-01' })
+    const repaired = (await invoke('products:list', { search: 'BLANK-001', category: '' })).find(product => product.sku === 'BLANK-001')
+    assert.equal(repaired.buying_price, 0)
+    assert.equal(repaired.selling_price, 0)
+    await invoke('products:save', { id: repaired.id, name: repaired.name, sku: repaired.sku, category: repaired.category,
+      buyingPrice: 0, sellingPrice: 50, quantity: 9, minQuantity: 3, warrantyMonths: 0 })
+    const repairedSale = await invoke('sales:create', {
+      items: [{ productId: repaired.id, quantity: 1 }],
+      payments: [{ method: 'Cash', amount: 50 }]
+    })
+    assert.ok(repairedSale.id)
   })
 
   await t.test('diagnostic edits, staff permissions and timed screen lock', async () => {

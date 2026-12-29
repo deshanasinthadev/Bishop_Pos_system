@@ -352,6 +352,7 @@ function registerDocuments(api) {
           await new Promise((resolve, reject) => win.webContents.print(printOptions,
             (success, reason) => success ? resolve() : reject(new Error(reason || 'Printing was cancelled'))))
         } catch (error) {
+          if (thermal && silentPrint) { console.warn('Silent thermal print did not complete:', error.message || error); return false }
           if (thermal) throw new Error('Thermal printing failed — check that the printer is switched on, connected and loaded with paper, then reprint from the invoice. (' + (error.message || 'unknown error') + ')')
           throw error
         }
@@ -583,12 +584,12 @@ function registerDocuments(api) {
                   continue
                 }
                 const quantity = values.quantity === null || values.quantity === undefined || values.quantity === '' ? null : integer(values.quantity, 'quantity')
-                const buying = values.buyingPrice === null || values.buyingPrice === undefined || values.buyingPrice === '' ? null : minor(values.buyingPrice, 'buying price')/100
-                const selling = values.sellingPrice === null || values.sellingPrice === undefined || values.sellingPrice === '' ? null : minor(values.sellingPrice, 'selling price')/100
+                const buying = values.buyingPrice === null || values.buyingPrice === undefined || values.buyingPrice === '' ? 0 : minor(values.buyingPrice, 'buying price')/100
+                const selling = values.sellingPrice === null || values.sellingPrice === undefined || values.sellingPrice === '' ? 0 : minor(values.sellingPrice, 'selling price')/100
                 const result = run(`INSERT INTO products(name,sku,barcode,category,buying_price,selling_price,quantity,min_quantity,
                   warranty_months,brand,model,description,location,created_at,updated_at,external_id,category_id,category_review)
                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-                  name, sku, barcode, category, buying, selling, quantity,
+                  name, sku, barcode, category, buying, selling, quantity ?? 0,
                   values.minQuantity === null || values.minQuantity === undefined || values.minQuantity === '' ? 3 : integer(values.minQuantity, 'minimum stock'),
                   values.warrantyMonths === null || values.warrantyMonths === undefined || values.warrantyMonths === '' ? 0 : integer(values.warrantyMonths, 'warranty'),
                   text(String(values.brand ?? ''), 'brand', 80) || null, text(String(values.model ?? ''), 'model', 80) || null,
@@ -662,9 +663,9 @@ function registerDocuments(api) {
                         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
                         name, sku, legacy, text(String(values.Brand ?? ''), 'brand', 80) || null,
                         text(String(values.Model ?? ''), 'model', 80) || null,
-                        values['Buying Price'] === null || values['Buying Price'] === undefined || values['Buying Price'] === '' ? null : minor(values['Buying Price'], 'buying price')/100,
-                        values['Selling Price'] === null || values['Selling Price'] === undefined || values['Selling Price'] === '' ? null : minor(values['Selling Price'], 'selling price')/100,
-                        null, quantity, values['Minimum Stock'] === null || values['Minimum Stock'] === undefined || values['Minimum Stock'] === '' ? 3 : integer(values['Minimum Stock'], 'minimum stock'),
+                        values['Buying Price'] === null || values['Buying Price'] === undefined || values['Buying Price'] === '' ? 0 : minor(values['Buying Price'], 'buying price')/100,
+                        values['Selling Price'] === null || values['Selling Price'] === undefined || values['Selling Price'] === '' ? 0 : minor(values['Selling Price'], 'selling price')/100,
+                        0, quantity ?? 0, values['Minimum Stock'] === null || values['Minimum Stock'] === undefined || values['Minimum Stock'] === '' ? 3 : integer(values['Minimum Stock'], 'minimum stock'),
                         values.Warranty === null || values.Warranty === undefined || values.Warranty === '' ? null : integer(values.Warranty, 'warranty'),
                         null, null, text(String(values.Barcode ?? ''), 'barcode', 80) || null, 0, now(), now(),
                         externalId, categoryId, text(String(values['Compatible Models'] ?? ''), 'compatible models', 500) || null,
@@ -681,7 +682,7 @@ function registerDocuments(api) {
                   warranty_months,description,location,archived,created_at,updated_at,external_id,category_id,
                   compatible_models,variant,notes,source_file,source_sheet,source_category,source_detail,category_review)
                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-                  name, sku, legacyCategory, null, detail || null, null, null, quantity, 3, null, null, null, 0, now(), now(),
+                  name, sku, legacyCategory, null, detail || null, 0, 0, quantity ?? 0, 3, null, null, null, 0, now(), now(),
                   externalId, categoryId, null, null, null, fileName, sheetName, sourceCategory, detail || null, suggestion.review ? 1 : 0)
                 if (quantity !== null && quantity > 0) run('INSERT INTO stock_movements(product_id,quantity_delta,reason,reference,created_at) VALUES (?,?,?,?,?)',
                   result.lastInsertRowid, quantity, 'Excel initial import', externalId, now())
@@ -730,7 +731,7 @@ function registerDocuments(api) {
                     warranty_months,description,location,archived,created_at,updated_at,external_id,category_id,
                     compatible_models,accessory_type,variant,notes,source_file,source_sheet,source_category,source_detail,category_review)
                     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-                    productName, sku, 'Mobile', 'Apple', model, null, price, quantity, 3, null, null, null, 0, now(), now(),
+                    productName, sku, 'Mobile', 'Apple', model, 0, price ?? 0, quantity ?? 0, 3, null, null, null, 0, now(), now(),
                     externalId, categoryId, model, type, null, null, fileName, 'Accessories Stock', 'iPhone Accessories', model, 0)
                   if (type === 'Back Covers' && quantity !== null && quantity > 0) run('INSERT INTO stock_movements(product_id,quantity_delta,reason,reference,created_at) VALUES (?,?,?,?,?)',
                     result.lastInsertRowid, quantity, 'Excel iPhone initial import', externalId, now())

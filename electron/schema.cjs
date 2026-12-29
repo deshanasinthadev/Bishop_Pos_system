@@ -337,12 +337,32 @@ const migrations = [
   `]
 ]
 
+function repairNullMoney(db) {
+  // Older databases (and inventory imports with blank price cells) can hold NULL
+  // in money/quantity columns that newer code assumes are numbers — e.g. selling
+  // an imported product used to fail with "NOT NULL constraint failed:
+  // sale_items.unit_cost". Normalize NULLs to 0 before migrations read them.
+  const statements = []
+  for (const [table, columns] of Object.entries(moneyColumns))
+    for (const column of columns) statements.push(`UPDATE ${table} SET ${column}=0 WHERE ${column} IS NULL`)
+  statements.push('UPDATE products SET quantity=0 WHERE quantity IS NULL')
+  statements.push('UPDATE products SET min_quantity=3 WHERE min_quantity IS NULL')
+  try {
+    db.transaction(() => {
+      for (const sql of statements) { try { db.raw.run(sql) } catch { /* table or column absent in this database version */ } }
+    })()
+  } catch { /* best-effort repair; read-time COALESCE guards cover any leftovers */ }
+}
+
 function migrate(db, backup, existing) {
   const version = db.raw.exec('PRAGMA user_version')[0].values[0][0]
   if (version > migrations.at(-1)[0]) throw new Error('This database was created by a newer version of BISHOP POS')
   const pending = migrations.filter(([target]) => target > version)
+  if (existing) {
+    if (pending.length) backup('before-migration')
+    repairNullMoney(db)
+  }
   if (!pending.length) return
-  if (existing) backup('before-migration')
   const rebuild = pending.some(([target]) => target === 6)
   if (rebuild) db.raw.run('PRAGMA foreign_keys = OFF')
   try {
