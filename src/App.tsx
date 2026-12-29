@@ -343,6 +343,11 @@ function App() {
         paymentMethod: selectedPayments.map(payment => payment.method).filter(Boolean).join(' + '),
         paidAmount: paidTotal, change: Math.max(0, Math.round((paidTotal - saleTotal) * 100) / 100), invoiceNo: result.invoiceNo })
       scheduleWelcomeDisplay()
+      let fileNote = ''
+      try {
+        const saved = await window.bishop.request<{ fileName: string }>('sales:saveInvoiceFile', { id: result.id })
+        fileNote = ` · PDF saved (${saved.fileName})`
+      } catch { fileNote = ' · PDF not saved — use “Save PDF file” on the invoice' }
       let printNote = ''
       if (hardware.autoPrintReceipt === '1') {
         try {
@@ -352,7 +357,7 @@ function App() {
           printNote = ' · receipt did not print (' + messageOf(printError) + ') — reprint from the invoice any time'
         }
       }
-      notify(`Sale ${result.invoiceNo} saved · balance ${money(result.balance)}${result.warrantiesCreated ? ` · ${result.warrantiesCreated} warranty record${result.warrantiesCreated === 1 ? '' : 's'} created` : ''}${printNote}`)
+      notify(`Sale ${result.invoiceNo} saved · balance ${money(result.balance)}${result.warrantiesCreated ? ` · ${result.warrantiesCreated} warranty record${result.warrantiesCreated === 1 ? '' : 's'} created` : ''}${printNote}${fileNote}`)
     }, '')
   }
 
@@ -765,43 +770,86 @@ function PointOfSale(props: {
           {!visible.length && <EmptyState icon={<Package />} title="No products found" text="Add items in the inventory section first." />}
         </div>
       </section>
-      <section className="panel cart-panel">
-        <div className="cart-title"><div><h2>Current sale</h2><p>{props.cart.length} line items</p></div><ShoppingBag size={18} /></div>
-        <div className="pos-customer">
-          <label className="field"><span>Customer phone / WhatsApp</span><input inputMode="tel" placeholder="Type phone to auto-find customer" value={customerPhone} onChange={event => searchCustomerByPhone(event.target.value)} /></label>
-          <label className="field"><span>Customer</span><select value={props.customerId} onChange={event => chooseCustomer(event.target.value)}><option value="">Walk-in customer</option>{props.customers.map(customer => <option value={customer.id} key={customer.id}>{customer.name} · {customer.phone}</option>)}</select></label>
-          {selectedCustomer && <p className="customer-hint">{profileHint ? `${profileHint.summary.purchases} purchase${profileHint.summary.purchases === 1 ? '' : 's'} · ${money(profileHint.summary.totalSpending)} spent · ${profileHint.summary.activeWarranties} active warrant${profileHint.summary.activeWarranties === 1 ? 'y' : 'ies'}` : `${selectedCustomer.name} selected`}</p>}
-          {!selectedCustomer && phoneDigits(customerPhone).length >= 9 && !exactPhoneMatch && <div className="new-customer-box">
-            <span>New customer</span><input aria-label="New customer name" placeholder="Customer full name" value={newCustomerName} onChange={event => setNewCustomerName(event.target.value)} />
-            <button type="button" className="button secondary" disabled={busy || !newCustomerName.trim()} onClick={() => void createCustomerAtPos()}>Add customer</button>
+      <section className="panel cart-panel posx">
+        <div className="posx-head"><div><h2>Current sale</h2><p>{props.cart.length} line item{props.cart.length === 1 ? '' : 's'}</p></div><ShoppingBag size={26} /></div>
+
+        <div className="posx-step">
+          <div className="posx-step-title"><span>1</span> Customer</div>
+          <label className="posx-label">Phone / WhatsApp number
+            <input className="posx-input" inputMode="tel" placeholder="Type phone number…" value={customerPhone} onChange={event => searchCustomerByPhone(event.target.value)} />
+          </label>
+          {selectedCustomer
+            ? <div className="posx-customer-chip">✓ <strong>{selectedCustomer.name}</strong> · {selectedCustomer.phone || customerPhone}
+                {profileHint && <span> — {profileHint.summary.purchases} purchase{profileHint.summary.purchases === 1 ? '' : 's'} · {money(profileHint.summary.totalSpending)} spent · {profileHint.summary.activeWarranties} active warrant{profileHint.summary.activeWarranties === 1 ? 'y' : 'ies'}</span>}</div>
+            : <label className="posx-label">Or choose an existing customer
+                <select className="posx-input" value={props.customerId} onChange={event => chooseCustomer(event.target.value)}><option value="">Walk-in customer</option>{props.customers.map(customer => <option value={customer.id} key={customer.id}>{customer.name} · {customer.phone}</option>)}</select>
+              </label>}
+          {!selectedCustomer && phoneDigits(customerPhone).length >= 9 && !exactPhoneMatch && <div className="posx-new-customer">
+            <label className="posx-label">New customer name
+              <input className="posx-input" aria-label="New customer name" placeholder="Customer full name" value={newCustomerName} onChange={event => setNewCustomerName(event.target.value)} />
+            </label>
+            <button type="button" className="button primary posx-big-button" disabled={busy || !newCustomerName.trim()} onClick={() => void createCustomerAtPos()}>Save customer</button>
           </div>}
         </div>
-        <div className="cart-lines">{props.cart.map(line => <div className="cart-line" key={line.product.id}>
-          <div className="cart-product"><strong>{line.product.name}</strong><small>{money(line.product.selling_price)} each</small><label className="line-discount">Discount <input aria-label={`Discount for ${line.product.name}`} type="number" min="0" max={line.product.selling_price * line.quantity} step="0.01" value={line.discount} onChange={event => updateLine(line.product.id, { discount: Number(event.target.value) })} /></label>
-            <details className="line-warranty"><summary>Warranty &amp; serials</summary>
-              <div className="line-warranty-grid">
-                <label>Warranty months<input aria-label={`Warranty months for ${line.product.name}`} type="number" min="0" max="120" value={line.warrantyMonths ?? line.product.warranty_months ?? 0} onChange={event => updateLine(line.product.id, { warrantyMonths: Number(event.target.value) })} /></label>
-                <label>Extra days<input aria-label={`Warranty days for ${line.product.name}`} type="number" min="0" max="3650" value={line.warrantyDays ?? line.product.warranty_days ?? 0} onChange={event => updateLine(line.product.id, { warrantyDays: Number(event.target.value) })} /></label>
-                <label>Type<select aria-label={`Warranty type for ${line.product.name}`} value={line.warrantyType ?? line.product.warranty_type ?? ''} onChange={event => updateLine(line.product.id, { warrantyType: event.target.value })}>
-                  <option value="">Shop default</option><option>Parts &amp; Labour</option><option>Parts Only</option><option>Labour Only</option><option>Manufacturer Warranty</option><option>Shop Warranty</option><option>No Warranty</option></select></label>
+
+        <div className="posx-step">
+          <div className="posx-step-title"><span>2</span> Items</div>
+          <div className="posx-lines">{props.cart.map(line => {
+            const wMonths = line.warrantyMonths ?? line.product.warranty_months ?? 0
+            const wDays = line.warrantyDays ?? line.product.warranty_days ?? 0
+            const wType = line.warrantyType ?? line.product.warranty_type ?? ''
+            const serialCount = (line.serialNumbers || []).filter(serial => String(serial || '').trim()).length
+            const warrantySummary = (wMonths || wDays)
+              ? `Warranty: ${wMonths ? `${wMonths} month${wMonths === 1 ? '' : 's'}` : ''}${wMonths && wDays ? ' + ' : ''}${wDays ? `${wDays} day${wDays === 1 ? '' : 's'}` : ''} · ${wType || 'Shop default'}${serialCount ? ` · ${serialCount} serial${serialCount === 1 ? '' : 's'}` : ''} ▸`
+              : 'Warranty & serials ▸'
+            return <div className="posx-line" key={line.product.id}>
+              <div className="posx-line-top"><strong>{line.product.name}</strong><strong className="posx-line-total">{money(line.product.selling_price * line.quantity - line.discount)}</strong></div>
+              <div className="posx-line-sub">{money(line.product.selling_price)} each</div>
+              <div className="posx-line-controls">
+                <div className="posx-qty"><button aria-label="Decrease quantity" onClick={() => line.quantity === 1 ? props.setCart(current => current.filter(item => item.product.id !== line.product.id)) : updateLine(line.product.id, { quantity: line.quantity - 1 })}>−</button><span>{line.quantity}</span><button aria-label="Increase quantity" disabled={line.quantity >= line.product.quantity} onClick={() => updateLine(line.product.id, { quantity: line.quantity + 1 })}>+</button></div>
+                <label className="posx-discount">Discount (Rs.)<input aria-label={`Discount for ${line.product.name}`} type="number" min="0" max={line.product.selling_price * line.quantity} step="0.01" value={line.discount} onChange={event => updateLine(line.product.id, { discount: Number(event.target.value) })} /></label>
               </div>
-              {Array.from({ length: line.quantity }, (_, index) => <label className="line-serial" key={index}>Serial {index + 1}<input aria-label={`Serial number ${index + 1} for ${line.product.name}`} placeholder="Optional — one per unit" value={line.serialNumbers?.[index] || ''}
-                onChange={event => updateLine(line.product.id, { serialNumbers: (line.serialNumbers || []).map((serial, i) => i === index ? event.target.value : serial) })} /></label>)}
-            </details></div>
-          <div className="quantity-control"><button aria-label="Decrease quantity" onClick={() => line.quantity === 1 ? props.setCart(current => current.filter(item => item.product.id !== line.product.id)) : updateLine(line.product.id, { quantity: line.quantity - 1 })}>−</button><span>{line.quantity}</span><button aria-label="Increase quantity" disabled={line.quantity >= line.product.quantity} onClick={() => updateLine(line.product.id, { quantity: line.quantity + 1 })}>+</button></div>
-          <strong className="cart-line-total">{money(line.product.selling_price * line.quantity - line.discount)}</strong>
-        </div>)}
-          {!props.cart.length && <div className="empty-cart"><ShoppingCart size={26} /><span>Your sale is empty</span><small>Select products to add them</small></div>}
+              <details className="posx-warranty"><summary>{warrantySummary}</summary>
+                <div className="posx-warranty-grid">
+                  <label>Warranty months<input aria-label={`Warranty months for ${line.product.name}`} type="number" min="0" max="120" value={line.warrantyMonths ?? line.product.warranty_months ?? 0} onChange={event => updateLine(line.product.id, { warrantyMonths: Number(event.target.value) })} /></label>
+                  <label>Extra days<input aria-label={`Warranty days for ${line.product.name}`} type="number" min="0" max="3650" value={line.warrantyDays ?? line.product.warranty_days ?? 0} onChange={event => updateLine(line.product.id, { warrantyDays: Number(event.target.value) })} /></label>
+                  <label>Type<select aria-label={`Warranty type for ${line.product.name}`} value={line.warrantyType ?? line.product.warranty_type ?? ''} onChange={event => updateLine(line.product.id, { warrantyType: event.target.value })}>
+                    <option value="">Shop default</option><option>Parts &amp; Labour</option><option>Parts Only</option><option>Labour Only</option><option>Manufacturer Warranty</option><option>Shop Warranty</option><option>No Warranty</option></select></label>
+                </div>
+                {Array.from({ length: line.quantity }, (_, index) => <label className="posx-serial" key={index}>Serial {index + 1}<input aria-label={`Serial number ${index + 1} for ${line.product.name}`} placeholder="Optional — one per unit" value={line.serialNumbers?.[index] || ''}
+                  onChange={event => updateLine(line.product.id, { serialNumbers: (line.serialNumbers || []).map((serial, i) => i === index ? event.target.value : serial) })} /></label>)}
+              </details>
+            </div>
+          })}
+            {!props.cart.length && <div className="empty-cart"><ShoppingCart size={26} /><span>Your sale is empty</span><small>Select products to add them</small></div>}
+          </div>
         </div>
-        <div className="cart-adjustments"><label className="compact-input">Invoice discount <input type="number" min="0" step="0.01" value={props.discount} onChange={event => props.setDiscount(Number(event.target.value))} /></label><label className="compact-input">Service charge <input type="number" min="0" step="0.01" value={props.serviceCharge} onChange={event => props.setServiceCharge(Number(event.target.value))} /></label></div>
-        <div className="cart-subtotal"><span>Subtotal</span><strong>{money(props.subtotal)}</strong></div>
-        <div className="cart-total"><span>Total due</span><strong>{money(props.total)}</strong></div>
-        <div className="payment-row"><select value={props.paymentMethod} onChange={event => { props.setPaymentMethod(event.target.value); props.setPaymentAmount('') }} aria-label="Payment method"><option>Cash</option><option>Card</option><option>Bank transfer</option><option>Credit</option></select><input aria-label="Amount received" disabled={props.paymentMethod === 'Credit'} type="number" min="0" step="0.01" placeholder={`Receive ${unpaid.toFixed(2)}`} value={props.paymentMethod === 'Credit' ? '0' : props.paymentAmount} onChange={event => props.setPaymentAmount(event.target.value)} /></div>
-        {splitPayments.map((payment, index) => <div className="payment-row" key={index}><select aria-label={`Split payment ${index + 1} method`} value={payment.method} onChange={event => setSplitPayments(current => current.map((item, i) => i === index ? { ...item, method: event.target.value } : item))}><option>Cash</option><option>Card</option><option>Bank transfer</option><option>Credit</option></select><input aria-label={`Split payment ${index + 1} amount`} type="number" min="0" step="0.01" value={payment.amount} onChange={event => setSplitPayments(current => current.map((item, i) => i === index ? { ...item, amount: event.target.value } : item))} /></div>)}
-        <div className="actions"><button className="add-payment" disabled={splitPayments.length >= 4} onClick={() => setSplitPayments(current => [...current, { method: 'Card', amount: '0' }])}><Plus size={13} /> Add mixed payment</button>
-          {splitPayments.length > 0 && <button className="text-button" onClick={() => setSplitPayments(rows => rows.slice(0,-1))}>Remove last</button>}</div>
-        {change > 0 && <div className="cart-subtotal"><span>Change due</span><strong>{money(change)}</strong></div>}
-        <button className="button primary wide checkout-button" disabled={!hasItems || props.busy} onClick={() => setCheckout(true)}>Review &amp; complete sale <kbd>F8</kbd></button>
+
+        <div className="posx-step">
+          <div className="posx-step-title"><span>3</span> Money</div>
+          <div className="posx-money-grid">
+            <label className="posx-label">Invoice discount (Rs.)<input className="posx-input" type="number" min="0" step="0.01" value={props.discount} onChange={event => props.setDiscount(Number(event.target.value))} /></label>
+            <label className="posx-label">Service charge (Rs.)<input className="posx-input" type="number" min="0" step="0.01" value={props.serviceCharge} onChange={event => props.setServiceCharge(Number(event.target.value))} /></label>
+          </div>
+          <div className="posx-subtotal"><span>Subtotal</span><strong>{money(props.subtotal)}</strong></div>
+          <div className="posx-total"><span>Total due</span><strong>{money(props.total)}</strong></div>
+        </div>
+
+        <div className="posx-step">
+          <div className="posx-step-title"><span>4</span> Payment</div>
+          <div className="posx-methods" role="group" aria-label="Payment method">
+            {['Cash', 'Card', 'Bank transfer', 'Credit'].map(method => <button type="button" key={method} className={props.paymentMethod === method ? 'selected' : ''} aria-pressed={props.paymentMethod === method} onClick={() => { props.setPaymentMethod(method); props.setPaymentAmount('') }}>{method}</button>)}
+          </div>
+          <label className="posx-label">Amount received (Rs.)
+            <input className="posx-input" aria-label="Amount received" disabled={props.paymentMethod === 'Credit'} type="number" min="0" step="0.01" placeholder={`Receive ${unpaid.toFixed(2)}`} value={props.paymentMethod === 'Credit' ? '0' : props.paymentAmount} onChange={event => props.setPaymentAmount(event.target.value)} />
+          </label>
+          {splitPayments.map((payment, index) => <div className="payment-row" key={index}><select aria-label={`Split payment ${index + 1} method`} value={payment.method} onChange={event => setSplitPayments(current => current.map((item, i) => i === index ? { ...item, method: event.target.value } : item))}><option>Cash</option><option>Card</option><option>Bank transfer</option><option>Credit</option></select><input aria-label={`Split payment ${index + 1} amount`} type="number" min="0" step="0.01" value={payment.amount} onChange={event => setSplitPayments(current => current.map((item, i) => i === index ? { ...item, amount: event.target.value } : item))} /></div>)}
+          <div className="actions"><button className="add-payment" disabled={splitPayments.length >= 4} onClick={() => setSplitPayments(current => [...current, { method: 'Card', amount: '0' }])}><Plus size={15} /> Add another payment</button>
+            {splitPayments.length > 0 && <button className="text-button" onClick={() => setSplitPayments(rows => rows.slice(0,-1))}>Remove last</button>}</div>
+          {change > 0 && <div className="posx-change"><span>Change to give back</span><strong>{money(change)}</strong></div>}
+        </div>
+
+        <button className="button primary wide posx-checkout" disabled={!hasItems || props.busy} onClick={() => setCheckout(true)}>Review &amp; complete sale <kbd>F8</kbd></button>
       </section>
     </div>
     {checkout && hasItems && <Modal title="Confirm payment" onClose={() => { if (!props.busy) setCheckout(false) }}>

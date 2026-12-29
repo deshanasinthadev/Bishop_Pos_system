@@ -18,6 +18,50 @@ const durationText = warranty => {
   if (Number(warranty.duration_days || warranty.warranty_days || 0)) parts.push(`${warranty.duration_days || warranty.warranty_days} day${Number(warranty.duration_days || warranty.warranty_days) === 1 ? '' : 's'}`)
   return parts.join(' + ') || 'No fixed duration'
 }
+// Invoice PDF files are named <invoice-no>-<customer-phone>.pdf so a file in
+// the Invoices folder can be found by either reference (and attached to a
+// WhatsApp chat in seconds). The same folder holds sales-register.csv — one
+// row per sale, openable in Excel/Google Sheets and syncable to Google Drive
+// by pointing Drive's folder sync at Documents/Bishop Technologies.
+function invoiceFileName(sale) {
+  const invoice = String(sale.invoice_no || 'invoice').replace(/[^a-zA-Z0-9-]+/g, '-')
+  const phone = String(sale.whatsapp_number || sale.phone || '').replace(/\D/g, '')
+  return `${invoice}${phone ? '-' + phone : ''}.pdf`
+}
+const csvCell = value => {
+  const textValue = String(value ?? '')
+  return /[",\r\n]/.test(textValue) ? '"' + textValue.replace(/"/g, '""') + '"' : textValue
+}
+const SALES_REGISTER_HEADER = ['Date', 'Invoice No', 'Customer', 'Phone', 'Items', 'Subtotal', 'Discount', 'Service Charge',
+  'Total', 'Paid', 'Balance', 'Payment Methods', 'Warranty Codes', 'Serial Numbers']
+function salesRegisterRow(sale) {
+  const money2 = value => Number(value || 0).toFixed(2)
+  const serials = (sale.items || []).flatMap(item => item.serial_numbers || []).filter(Boolean)
+  const codes = (sale.warranties || []).map(warranty => warranty.warranty_code || 'WAR-' + warranty.id).filter(Boolean)
+  return [
+    sale.created_at || '', sale.invoice_no || '', sale.customer || 'Walk-in customer', sale.whatsapp_number || sale.phone || '',
+    (sale.items || []).map(item => `${item.name} x${item.quantity}`).join(' | '),
+    money2(sale.subtotal), money2(sale.discount), money2(sale.service_charge),
+    money2(sale.netTotal ?? sale.total), money2(sale.netPaid ?? sale.paid),
+    money2(Number(sale.netTotal ?? sale.total ?? 0) - Number(sale.netPaid ?? sale.paid ?? 0)),
+    (sale.payments || []).map(payment => `${payment.method} ${money2(payment.amount)}`).join(' | ') || sale.payment_method || '',
+    codes.join(' | '), serials.join(' | ')
+  ]
+}
+function appendSalesRegister(folder, sale) {
+  const registerPath = path.join(folder, 'sales-register.csv')
+  const exists = fs.existsSync(registerPath)
+  if (exists && sale.invoice_no && fs.readFileSync(registerPath, 'utf8').includes(String(sale.invoice_no))) {
+    return { registerPath, added: false }
+  }
+  const line = salesRegisterRow(sale).map(csvCell).join(',') + '\r\n'
+  fs.appendFileSync(registerPath, (exists ? '' : '\ufeff' + SALES_REGISTER_HEADER.map(csvCell).join(',') + '\r\n') + line, 'utf8')
+  return { registerPath, added: true }
+}
+function invoicesFolderPath(app) {
+  return path.join(app.getPath('documents'), 'Bishop Technologies', 'Invoices')
+}
+
 const logoDataUrl = (() => {
   try { return 'data:image/png;base64,' + fs.readFileSync(path.join(__dirname, 'assets', 'bishop-logo.png')).toString('base64') }
   catch { return '' }
@@ -436,9 +480,9 @@ function registerDocuments(api) {
     const sale = saleDetail(id)
     const international = phoneInternational(sale.whatsapp_number || sale.phone)
     if (!international || international.length < 9) throw new Error('This customer needs a valid WhatsApp number')
-    const folder = path.join(app.getPath('documents'), 'Bishop Technologies', 'Invoices')
+    const folder = invoicesFolderPath(app)
     fs.mkdirSync(folder, { recursive: true })
-    const fileName = String(sale.invoice_no || 'invoice').replace(/[^a-zA-Z0-9-]+/g, '-') + '.pdf'
+    const fileName = invoiceFileName(sale)
     const destination = path.join(folder, fileName)
     const generated = await document({ kind: 'invoice', id: sale.id, mode: 'pdf' }, destination)
     if (!generated) throw new Error('The invoice PDF could not be generated')
@@ -453,6 +497,31 @@ function registerDocuments(api) {
     await shell.openExternal('https://wa.me/' + international + '?text=' + encodeURIComponent(message))
     if (audit) audit('Invoice WhatsApp opened', sale.invoice_no + ' · ' + destination)
     return { pdfPath: destination, phone: international, message }
+  })
+  register('sales:saveInvoiceFile', sales, async ({ id }) => {
+    const sale = saleDetail(integer(id, 'invoice ID'))
+    const folder = invoicesFolderPath(app)
+    fs.mkdirSync(folder, { recursive: true })
+    const destination = path.join(folder, invoiceFileName(sale))
+    const generated = await document({ kind: 'invoice', id: sale.id, mode: 'pdf' }, destination)
+    if (!generated) throw new Error('The invoice PDF could not be generated')
+    const { registerPath, added } = appendSalesRegister(folder, sale)
+    if (audit) audit('Invoice PDF saved', `${sale.invoice_no} · ${destination}`)
+    return { pdfPath: destination, fileName: path.basename(destination), registerPath, registerAdded: added, folder }
+  })
+  register('sales:showInvoiceFile', sales, ({ id }) => {
+    const sale = saleDetail(integer(id, 'invoice ID'))
+    const destination = path.join(invoicesFolderPath(app), invoiceFileName(sale))
+    if (!fs.existsSync(destination)) throw new Error('Save the invoice PDF first (Save PDF file button)')
+    shell.showItemInFolder(destination)
+    return destination
+  })
+  register('sales:openInvoicesFolder', sales, async () => {
+    const folder = invoicesFolderPath(app)
+    fs.mkdirSync(folder, { recursive: true })
+    const error = await shell.openPath(folder)
+    if (error) throw new Error(error)
+    return folder
   })
 
   const exportColumns = ['Product ID','SKU','Product Name','Main Category','Subcategory','Brand','Model','Compatible Models','Variant','Barcode','Buying Price','Selling Price','Quantity','Minimum Stock','Supplier','Warranty']
@@ -1030,4 +1099,4 @@ function registerDocuments(api) {
      WHERE (?='' OR h.entity_type=?) ORDER BY h.id DESC LIMIT 200`, entityType, entityType))
 }
 
-module.exports = { registerDocuments }
+module.exports = { registerDocuments, invoiceFileName, salesRegisterRow, appendSalesRegister, SALES_REGISTER_HEADER }

@@ -415,3 +415,59 @@ dialog { border-radius: 20px; border-color: #e2eaf3; box-shadow: 0 30px 80px rgb
 .quick-add-form .field{flex:1 1 150px}
 .quick-add-form input[type=number]{width:130px}
 .build-stamp{padding:2px 10px 6px;color:#94a3b8;font-size:10px;white-space:nowrap}
+.invoice-file-box{margin:12px 0;padding:14px;border:1px solid #bfdbfe;border-radius:12px;background:#f5f9ff;display:grid;gap:10px}
+.invoice-file-box strong{display:block;font-size:15px;color:#0f2a52;margin-bottom:4px}
+.invoice-file-box span{font-size:13px;color:#52667d;line-height:1.5}
+.invoice-file-box .button{min-height:44px;font-size:15px}
+
+/* POS "Current sale" panel — simple numbered steps, larger type (2026 redesign) */
+.cart-panel.posx{padding:18px;font-size:15px}
+.posx-head{display:flex;align-items:flex-start;justify-content:space-between;color:#0f2a52}
+.posx-head h2{font-size:22px;margin:0}
+.posx-head p{margin:3px 0 0;font-size:14px;color:#64748b}
+.posx-step{border-top:1px solid #e6ebf2;padding:14px 0 6px;margin-top:8px}
+.posx-step-title{display:flex;align-items:center;gap:9px;font-size:17px;font-weight:750;color:#0f2a52;margin-bottom:11px}
+.posx-step-title span{display:grid;place-items:center;width:27px;height:27px;border-radius:50%;background:#1d4ed8;color:#fff;font-size:14px;font-weight:800}
+.posx-label{display:flex;flex-direction:column;gap:6px;font-size:14px;font-weight:650;color:#33475f;margin-bottom:11px}
+.posx-input{min-height:48px;width:100%;font-size:17px;padding:0 12px;border:1.5px solid #cbd8e6;border-radius:10px;background:#fff;color:#12263f}
+.posx-input:focus{outline:2px solid #93c5fd;border-color:#1d4ed8}
+.posx-customer-chip{background:#e9f9f0;border:1px solid #a7e8c3;color:#14532d;border-radius:11px;padding:11px 13px;font-size:15px;line-height:1.5;margin-bottom:11px}
+.posx-new-customer{display:grid;gap:6px;background:#f3f8ff;border:1.5px dashed #93c5fd;border-radius:12px;padding:13px;margin-bottom:11px}
+.posx-big-button{min-height:48px;font-size:16px;border-radius:10px}
+.posx-lines{flex:1;min-height:110px;max-height:360px;overflow:auto;padding-right:2px}
+.posx-line{border:1px solid #e2e8f0;border-radius:14px;padding:12px 13px;margin-bottom:10px;background:#fff}
+.posx-line-top{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;font-size:16.5px;color:#12263f}
+.posx-line-total{font-size:18px;color:#0b3b8f;white-space:nowrap}
+.posx-line-sub{color:#64748b;font-size:13.5px;margin:2px 0 9px}
+.posx-line-controls{display:flex;gap:10px;align-items:flex-end}
+.posx-qty{display:flex;align-items:center;border:1.5px solid #cbd8e6;border-radius:10px;overflow:hidden;background:#fff}
+.posx-qty button{width:44px;height:44px;font-size:21px;line-height:1;background:#f1f6fc;border:0;cursor:pointer;color:#0f3a75}
+.posx-qty button:disabled{opacity:.4;cursor:default}
+.posx-qty span{min-width:38px;text-align:center;font-size:17px;font-weight:750;color:#12263f}
+.posx-discount{flex:1;display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:650;color:#475569}
+.posx-discount input{min-height:44px;width:100%;font-size:16px;border:1.5px solid #cbd8e6;border-radius:10px;padding:0 10px;color:#12263f}
+.posx-warranty{margin-top:11px}
+.posx-warranty summary{cursor:pointer;color:#1d4ed8;font-weight:700;font-size:14.5px;background:#eff6ff;border-radius:9px;padding:9px 11px;list-style:none}
+.posx-warranty summary::-webkit-details-marker{display:none}
+.posx-warranty-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:10px}
+.posx-warranty-grid label,.posx-serial{display:flex;flex-direction:column;gap:4px;color:#475569;font-size:13px;font-weight:600}
+.posx-warranty-grid input,.posx-warranty-grid select,.posx-serial input{width:100%;min-height:42px;border:1.5px solid #cbd8e6;border-radius:9px;padding:0 9px;color:#12263f;background:#fff;font-size:15px}
+.posx-serial{margin-top:9px}
+.posx-money-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.posx-money-grid .posx-label{margin-bottom:4px}
+.posx-subtotal{display:flex;justify-content:space-between;align-items:center;font-size:15px;color:#475569;padding:9px 2px 0}
+.posx-subtotal strong{font-size:17px;color:#12263f}
+.posx-total{display:flex;justify-content:space-between;align-items:center;background:#0f2a52;color:#fff;border-radius:14px;padding:14px 16px;margin-top:9px}
+.posx-total span{font-size:16px;font-weight:700}
+.posx-total strong{font-size:27px}
+.posx-methods{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:12px}
+.posx-methods button{min-height:48px;border-radius:11px;border:1.5px solid #cbd8e6;background:#f8fafc;font-size:15px;font-weight:700;color:#33475f;cursor:pointer;padding:0 4px}
+.posx-methods button.selected{background:#1d4ed8;border-color:#1d4ed8;color:#fff}
+.posx .payment-row select,.posx .payment-row input{min-height:44px;font-size:16px;border-radius:10px}
+.posx .add-payment{font-size:15px;min-height:42px}
+.posx-change{display:flex;justify-content:space-between;align-items:center;background:#e9f9f0;border:1px solid #a7e8c3;border-radius:12px;padding:12px 14px;font-size:16px;font-weight:700;color:#14532d;margin-top:11px}
+.posx-change strong{font-size:20px}
+.posx-checkout{min-height:56px;font-size:18px;border-radius:13px;margin-top:14px}
+.posx-checkout kbd{margin-left:6px;background:#ffffff20;color:#fff;border-color:#ffffff4a}
+.cart-panel.posx .empty-cart{font-size:15px}
+.cart-panel.posx .empty-cart small{font-size:13px}

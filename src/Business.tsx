@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { ArrowRight, CalendarClock, Check, Copy, FileSpreadsheet, MessageCircle, MonitorSmartphone, Plus, Printer, ScanBarcode, Search, ShieldCheck, Sparkles, X } from 'lucide-react'
+import { ArrowRight, CalendarClock, Check, Copy, FileDown, FileSpreadsheet, FolderOpen, MessageCircle, MonitorSmartphone, Plus, Printer, ScanBarcode, Search, ShieldCheck, Sparkles, X } from 'lucide-react'
 import type { Customer, CustomerProfile, DisplayInfo, HardwareSettings, PriceBatch, PricePreviewRow, PrinterInfo, Product, Quote, QuoteLine, Repair, RepairService, Restock, Role, Row, SaleDetail, SearchHit } from './types'
 import { CustomerDisplay } from './CustomerDisplay'
 import { Badge, Empty, Field, Heading, InlineError, Modal, Output, Save, Select, Skeleton, Table, TextArea } from './ui'
@@ -67,6 +67,7 @@ export function InvoiceDialog({ id, role, onClose, onChanged }: { id: number; ro
   const [loadError, setLoadError] = useState('')
   const [returning, setReturning] = useState(false)
   const [whatsAppNotice, setWhatsAppNotice] = useState('')
+  const [fileNotice, setFileNotice] = useState('')
   const { error, busy, perform } = useWork()
   useEffect(() => {
     let alive = true
@@ -82,6 +83,24 @@ export function InvoiceDialog({ id, role, onClose, onChanged }: { id: number; ro
         { label: 'Unit price', cell: row => money(row.unit_price) },{ label: 'Discount', cell: row => money(row.discount) },{ label: 'Returned', cell: row => row.returned }]} />
       <div className="detail-totals"><span>Total <strong>{money(sale.netTotal)}</strong></span><span>Paid <strong>{money(sale.netPaid)}</strong></span><span>Balance <strong>{money(sale.netTotal-sale.netPaid)}</strong></span></div>
       <Output kind="invoice" id={sale.id} thermal />
+      <div className="invoice-file-box">
+        <div><strong>Invoice PDF file</strong><span>Saved as “invoice number – phone number.pdf” in Documents → Bishop Technologies → Invoices. Sync that folder with Google Drive and every invoice backs up automatically. Each sale also adds one row to sales-register.csv (opens in Excel).</span></div>
+        <div className="actions">
+          <button className="button primary" disabled={busy} onClick={() => void perform(async () => {
+            const saved = await window.bishop.request<{ pdfPath: string; registerPath: string }>('sales:saveInvoiceFile', { id: sale.id })
+            setFileNotice(`Saved: ${saved.pdfPath}`)
+          })}><FileDown size={16} /> Save PDF file</button>
+          <button className="button secondary" disabled={busy} onClick={() => void perform(async () => {
+            const shown = await window.bishop.request<string>('sales:showInvoiceFile', { id: sale.id })
+            setFileNotice(`Selected in folder: ${shown}`)
+          })}><FileSpreadsheet size={16} /> Show PDF in folder</button>
+          <button className="button secondary" disabled={busy} onClick={() => void perform(async () => {
+            const folder = await window.bishop.request<string>('sales:openInvoicesFolder')
+            setFileNotice(`Opened folder: ${folder}`)
+          })}><FolderOpen size={16} /> Open invoices folder</button>
+        </div>
+        {fileNotice && <p role="status" className="success-note">{fileNotice}</p>}
+      </div>
       <div className="actions invoice-actions">
         <button className="button secondary" disabled={busy || !(sale.whatsapp_number || sale.phone)} onClick={() => void perform(async () => {
           const result = await window.bishop.request<{ pdfPath: string }>('sales:whatsapp', { id: sale.id })
