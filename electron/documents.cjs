@@ -27,10 +27,10 @@ const qrImage = async text => {
 
 function registerDocuments(api) {
   const { app, dialog, shell, register, rows, one, run, tx, required, text, minor, integer, now, audit, manage, service, sales, staff,
-    localDay, getUser, auth, saleDetail, quoteDetail, warrantyDetail, findRepair, repairPaid, report, restock } = api
+    localDay, getUser, auth, saleDetail, quoteDetail, warrantyDetail, findRepair, repairPaid, decryptDevicePassword, report, restock } = api
 
   async function document(payload = {}, presetPath = '') {
-    const { kind, id, mode, from, to, budget, revision } = payload
+    const { kind, id, mode, from, to, budget, revision, photoIds } = payload
     const role = getUser().role
     const business = Object.fromEntries(rows("SELECT key,value FROM settings WHERE key IN ('businessName','businessTagline','phone','whatsapp','email','address','invoiceFooter','receiptSize')").map(row => [row.key, row.value]))
     business.businessName ||= 'Bishop Technologies'
@@ -41,6 +41,13 @@ function registerDocuments(api) {
       <tbody>${data.map(row => `<tr>${row.map(cell => `<td>${escape(cell)}</td>`).join('')}</tr>`).join('')}</tbody></table>`)
     const line = (label, value) => sections.push(`<p><strong>${escape(label)}</strong> ${escape(value)}</p>`)
     const heading = value => sections.push(`<h2>${escape(value)}</h2>`)
+    const assignentDevicePassword = (jobRow, kindName, assignmentRow) => {
+      try {
+        if (!jobRow.device_password_enc) return ''
+        const allowed = kindName === 'repair' ? manage.includes(role) : Boolean(assignmentRow?.include_customer_contact) && manage.includes(role)
+        return allowed ? (decryptDevicePassword?.(jobRow.device_password_enc) || '') : ''
+      } catch { return '' }
+    }
     let title, reference
     if (kind === 'invoice') {
       if (!sales.includes(role)) throw new Error('Invoice access is restricted')
@@ -102,30 +109,84 @@ function registerDocuments(api) {
       table(['Item', 'Qty', 'Unit price', 'Amount'], selected.lines.map(item => [item.description, item.quantity, currency(item.unitMinor/100), currency(item.quantity*item.unitMinor/100)]))
       line('Discount', currency(selected.discount_minor/100))
       line('Total', currency(selected.total_minor/100))
+      if (selected.estimated_days) line('Estimated completion', selected.estimated_days + (selected.estimated_days === 1 ? ' day' : ' days'))
+      if (selected.warranty_months) line('Repair warranty', selected.warranty_months + (selected.warranty_months === 1 ? ' month' : ' months') + ' workmanship warranty')
       if (selected.notes) line('Notes', selected.notes)
-    } else if (kind === 'repair' || kind === 'repair-payment') {
+    } else if (kind === 'repair' || kind === 'repair-payment' || kind === 'repair-assignment') {
       if (!service.includes(role)) throw new Error('Repair access is restricted')
+      const assignment = kind === 'repair-assignment' && one(`SELECT a.*,r.job_no,r.device_type,r.brand,r.model,r.serial_number,
+        r.reported_fault,r.reported_issues,r.physical_condition,r.accessories,r.expected_date job_expected,r.technician,
+        r.physical_damage,r.liquid_damage,r.priority,r.repair_category,r.diagnosis job_diagnosis,r.notes job_notes,
+        r.customer_id,r.device_password_enc FROM repair_assignments a JOIN repairs r ON r.id=a.repair_id WHERE a.id=?`, integer(id, 'assignment ID'))
+      if (kind === 'repair-assignment' && !assignment) throw new Error('Technician assignment not found')
       const payment = kind === 'repair-payment' && one('SELECT * FROM repair_payments WHERE id=?', integer(id, 'payment ID'))
       if (kind === 'repair-payment' && !payment) throw new Error('Payment not found')
-      const job = findRepair(payment ? payment.repair_id : id)
-      title = payment ? 'Repair payment receipt' : 'Repair job receipt'
+      const job = assignment ? findRepair(assignment.repair_id) : findRepair(payment ? payment.repair_id : id)
+      title = kind === 'repair-assignment' ? 'External Repair Job Card' : payment ? 'Repair payment receipt' : 'Repair Job Card'
       reference = job.job_no
-      const customer = job.customer_id && one('SELECT name,phone FROM customers WHERE id=?', job.customer_id)
-      if (customer) line('Customer', customer.name + ' · ' + customer.phone)
-      line('Device', [job.device_type, job.brand, job.model, job.serial_number].filter(Boolean).join(' · '))
+      const customer = job.customer_id && one('SELECT name,phone,whatsapp_number,address FROM customers WHERE id=?', job.customer_id)
+      const includeContact = kind !== 'repair-assignment' || assignment.include_customer_contact
+      heading('Customer')
+      if (customer && includeContact) {
+        line('Customer', customer.name)
+        line('Phone', customer.phone || '')
+        if (customer.whatsapp_number && customer.whatsapp_number !== customer.phone) line('WhatsApp', customer.whatsapp_number)
+        if (customer.address) line('Address', customer.address)
+      } else if (customer) line('Customer', customer.name + ' (contact details withheld — contact Bishop Technologies if needed)')
+      else line('Customer', 'Not recorded')
+      heading('Device')
+      line('Device', [job.device_type, job.brand, job.model].filter(Boolean).join(' · '))
+      if (job.serial_number) line('Serial number', job.serial_number)
+      if (job.repair_category) line('Repair category', job.repair_category)
+      if (job.priority) line('Priority', job.priority)
+      heading('Repair details')
+      line('Reported fault', [job.reported_fault, job.reported_issues].filter(Boolean).join(' · '))
+      if (job.physical_damage) line('Physical damage', 'Yes — see condition notes/photos')
+      if (job.liquid_damage) line('Liquid damage', 'Yes — please inspect carefully')
+      if (job.physical_condition) line('Physical condition', job.physical_condition)
+      if (job.accessories) line('Accessories received', job.accessories)
+      if (assignentDevicePassword(job, kind, assignment)) line('Device password', assignentDevicePassword(job, kind, assignment))
+      if (job.diagnosis) line('Initial diagnosis', job.diagnosis)
+      if (job.notes) line('Notes', job.notes)
+      heading('Job status & charges')
+      line('Status', assignment ? assignment.status : job.status)
+      if (!assignment) line('Technician', job.technician || 'To be assigned')
+      if (job.expected_date) line('Expected date', date(assignment ? (assignment.expected_date || job.expected_date) : job.expected_date))
+      if (assignment) {
+        heading('External technician')
+        line('Technician', assignment.technician_name + (assignment.center_name ? ' · ' + assignment.center_name : ''))
+        if (assignment.phone) line('Technician phone', assignment.phone)
+        if (assignment.description) line('Work requested', assignment.description)
+        line('Agreed technician cost', currency((assignment.agreed_cost_minor || 0)/100))
+        heading('Technician response (please complete and return)')
+        line('Diagnosis', assignment.diagnosis || '—')
+        line('Quotation / estimated cost', assignment.quotation_notes || '—')
+        line('Required spare parts', assignment.required_parts || '—')
+        line('Repair notes', assignment.repair_notes || '—')
+        line('Completed work', assignment.completed_work || '—')
+        if (assignment.final_cost_minor != null) line('Final technician cost', currency(assignment.final_cost_minor/100))
+      }
       if (payment) {
         line('Receipt', 'PAY-' + payment.id)
         line('Date', date(payment.created_at))
         line(payment.kind + ' · ' + payment.method, currency(payment.amount_minor/100))
-      } else {
-        line('Reported fault', job.reported_fault)
-        line('Condition', job.physical_condition)
-        line('Accessories', job.accessories)
-        line('Status', job.status)
-        if (job.expected_date) line('Expected date', date(job.expected_date))
       }
-      line('Total', currency(job.final_cost || job.estimated_cost))
-      line('Balance', currency(Math.max(0, (job.final_cost || job.estimated_cost)-repairPaid(job.id)/100)))
+      if (kind !== 'repair-assignment') {
+        line('Advance / paid so far', currency(repairPaid(job.id)/100))
+        if (job.estimated_cost) line('Estimated cost', currency(job.estimated_cost))
+        if (job.final_cost) line('Final cost', currency(job.final_cost))
+        line('Total', currency(job.final_cost || job.estimated_cost))
+        line('Balance', currency(Math.max(0, (job.final_cost || job.estimated_cost)-repairPaid(job.id)/100)))
+        if (job.warranty_months) line('Repair warranty', job.warranty_months + (job.warranty_months === 1 ? ' month' : ' months') + ' workmanship warranty')
+      }
+      const selectedPhotos = Array.isArray(photoIds) && photoIds.length
+        ? rows(`SELECT * FROM repair_photos WHERE repair_id=? AND id IN (${photoIds.map(() => '?').join(',')}) ORDER BY id`, job.id, ...photoIds.map(value => integer(value, 'photo ID')))
+        : []
+      if (selectedPhotos.length) {
+        heading('Selected repair photos')
+        sections.push(`<div class="photo-grid">${selectedPhotos.map(photo =>
+          `<figure><img src="${escape(photo.image)}" alt="${escape(photo.category || 'Repair photo')}">${photo.category || photo.description ? `<figcaption>${escape([photo.category, photo.description].filter(Boolean).join(' · '))}</figcaption>` : ''}</figure>`).join('')}</div>`)
+      }
     } else if (kind === 'warranty') {
       const warranty = warrantyDetail(id)
       title = 'Warranty certificate'
@@ -200,6 +261,7 @@ function registerDocuments(api) {
         .brand-band{display:flex;justify-content:space-between;gap:18px;align-items:flex-end;padding:18px 20px;border-radius:12px;color:#fff;background:linear-gradient(120deg,#081736,#164e9e 52%,#6d28d9);margin-bottom:18px}
         .brand-band h1{color:#fff;margin:0}.brand-band p{margin:5px 0 0;color:#dbeafe}.brand-contact{display:flex;flex-direction:column;align-items:flex-end;gap:3px;font-size:12px}
         .terms{border:1px solid #bfdbfe;background:#eff6ff;border-radius:10px;padding:10px 14px;margin:14px 0}.qr-block{text-align:center;border:1px solid #ddd6fe;background:#f5f3ff;border-radius:10px;padding:12px;margin:14px 0}
+        .photo-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}.photo-grid figure{margin:0}.photo-grid img{width:100%;height:180px;object-fit:cover;border-radius:8px;border:1px solid #cbd5e1}.photo-grid figcaption{font-size:11px;color:#475569;margin-top:3px}
         .qr-code{width:150px;height:150px}.qr-block p{color:#475569;font-size:11px}
         </style></head><body class="${thermal ? 'thermal' : 'a4'}">${header}<h2>${escape(title)}</h2><p>${escape(reference)}</p>
         ${sections.join('')}<footer><strong>${escape(business.businessName)}</strong> · ${escape(business.phone)}${business.address ? ' · ' + escape(business.address) : ''}<br>${escape(business.invoiceFooter || '')}</footer></body></html>`
@@ -214,14 +276,75 @@ function registerDocuments(api) {
 
   const label = key => key.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/^./, letter => letter.toUpperCase())
   register('documents:output', staff, payload => document(payload))
+  const logShare = ({ kind, repairId = null, assignmentId = null, saleId = null, recipientName = '', phone = '', template = '', pdfPath = '', status = 'Opened' }) => {
+    try {
+      run('INSERT INTO whatsapp_shares(kind,repair_id,assignment_id,sale_id,recipient_name,phone_last4,template,pdf_path,status,user_id,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
+        kind, repairId, assignmentId, saleId, recipientName, String(phone || '').replace(/\D/g, '').slice(-4), template, pdfPath, status, getUser().id, now())
+    } catch { /* share logging must never block the message flow */ }
+  }
+  const repairMessage = (template, job, customerName) => {
+    const businessPhone = one("SELECT value FROM settings WHERE key IN ('phone','whatsapp') ORDER BY CASE key WHEN 'phone' THEN 0 ELSE 1 END LIMIT 1")?.value || '072 748 4211'
+    const balance = Math.max(0, (job.final_cost || job.estimated_cost || 0) - repairPaid(job.id)/100)
+    const texts = {
+      'Job Received': `Hello ${customerName || 'Customer'}, Bishop Technologies received your ${[job.device_type, job.brand, job.model].filter(Boolean).join(' ') || 'device'} for repair. Job ID: ${job.job_no}. We will update you after inspection. Questions? Call ${businessPhone}.`,
+      'Diagnosis Update': `Hello ${customerName || 'Customer'}, update on job ${job.job_no}: ${job.diagnosis || 'diagnosis in progress'}. Bishop Technologies · ${businessPhone}.`,
+      'Quotation Ready': `Hello ${customerName || 'Customer'}, your repair quotation for job ${job.job_no} is ready (estimated Rs. ${Number(job.estimated_cost || 0).toLocaleString('en-LK', { minimumFractionDigits: 2 })}). Please review and approve so we can start. Bishop Technologies · ${businessPhone}.`,
+      'Approval Request': `Hello ${customerName || 'Customer'}, we need your approval to proceed with repair job ${job.job_no}. Please reply YES to approve or call ${businessPhone}. Bishop Technologies.`,
+      'Ready for Collection': `Good news ${customerName || 'Customer'} — repair job ${job.job_no} is ready for collection.${balance ? ` Balance: Rs. ${balance.toLocaleString('en-LK', { minimumFractionDigits: 2 })}.` : ''} Bishop Technologies · ${businessPhone}.`,
+      'Repair Completed': `Hello ${customerName || 'Customer'}, repair job ${job.job_no} is completed. Your receipt/invoice PDF is attached/ready. Thank you for choosing Bishop Technologies. ${businessPhone}.`,
+      'Status Update': `Hello ${customerName || 'Customer'}, status update for job ${job.job_no}: ${job.status}. Bishop Technologies · ${businessPhone}.`
+    }
+    return texts[template] || texts['Status Update']
+  }
   register('customers:whatsapp', service, async ({ id, message }) => {
     const job = findRepair(id)
-    const customer = job.customer_id && one('SELECT phone,whatsapp_number FROM customers WHERE id=?', job.customer_id)
+    const customer = job.customer_id && one('SELECT name,phone,whatsapp_number FROM customers WHERE id=?', job.customer_id)
     const international = phoneInternational(customer?.whatsapp_number || customer?.phone)
     if (!international || international.length < 9) throw new Error('This customer needs a valid phone number')
-    await shell.openExternal('https://wa.me/' + international + '?text=' + encodeURIComponent(required(message, 'message', 1200)))
+    const textMessage = required(message, 'message', 1200)
+    logShare({ kind: 'customer', repairId: job.id, recipientName: customer?.name || '', phone: international, template: 'Custom message' })
+    await shell.openExternal('https://wa.me/' + international + '?text=' + encodeURIComponent(textMessage))
     return true
   })
+  register('repairs:whatsappShare', service, async ({ repairId, template = 'Status Update', customMessage = '', photoIds = [] }) => {
+    const job = findRepair(repairId)
+    const customer = job.customer_id && one('SELECT name,phone,whatsapp_number FROM customers WHERE id=?', job.customer_id)
+    const international = phoneInternational(customer?.whatsapp_number || customer?.phone)
+    if (!international || international.length < 9) throw new Error('This customer needs a valid WhatsApp number')
+    const folder = path.join(app.getPath('documents'), 'Bishop Technologies', 'Repair Job Cards')
+    fs.mkdirSync(folder, { recursive: true })
+    const destination = path.join(folder, String(job.job_no).replace(/[^a-zA-Z0-9-]+/g, '-') + '-job-card.pdf')
+    const generated = await document({ kind: 'repair', id: job.id, mode: 'pdf', photoIds }, destination)
+    if (!generated) throw new Error('The repair job card PDF could not be generated')
+    const message = customMessage?.trim() ? required(customMessage, 'message', 1200) : repairMessage(template, job, customer?.name)
+    logShare({ kind: 'customer', repairId: job.id, recipientName: customer?.name || '', phone: international, template, pdfPath: destination })
+    await shell.openExternal('https://wa.me/' + international + '?text=' + encodeURIComponent(message))
+    audit('Repair WhatsApp opened', job.job_no + ' · ' + template + ' · ' + destination)
+    return { pdfPath: destination, phone: international, message }
+  })
+  register('repairs:assignmentShare', service, async ({ assignmentId, photoIds = [] }) => {
+    const assignment = one(`SELECT a.*,r.job_no FROM repair_assignments a JOIN repairs r ON r.id=a.repair_id WHERE a.id=?`, integer(assignmentId, 'assignment ID'))
+    if (!assignment) throw new Error('Technician assignment not found')
+    const international = phoneInternational(assignment.whatsapp_number || assignment.phone)
+    if (!international || international.length < 9) throw new Error('This technician needs a valid WhatsApp number')
+    const folder = path.join(app.getPath('documents'), 'Bishop Technologies', 'Repair Job Cards')
+    fs.mkdirSync(folder, { recursive: true })
+    const destination = path.join(folder, String(assignment.job_no).replace(/[^a-zA-Z0-9-]+/g, '-') + '-assignment-' + assignment.id + '.pdf')
+    const generated = await document({ kind: 'repair-assignment', id: assignment.id, mode: 'pdf', photoIds }, destination)
+    if (!generated) throw new Error('The assignment job card PDF could not be generated')
+    const businessPhone = one("SELECT value FROM settings WHERE key IN ('phone','whatsapp') ORDER BY CASE key WHEN 'phone' THEN 0 ELSE 1 END LIMIT 1")?.value || '072 748 4211'
+    const expected = assignment.expected_date ? ` Expected by ${assignment.expected_date}.` : ''
+    const message = `Hello ${assignment.technician_name}, Bishop Technologies is sending you repair job ${assignment.job_no}.${expected} Please reply to accept, then send your diagnosis and quotation. The job card PDF is attached to this chat — please download and review it. Questions: ${businessPhone}.`
+    logShare({ kind: 'technician', repairId: assignment.repair_id, assignmentId: assignment.id, recipientName: assignment.technician_name, phone: international, template: 'Technician Assignment', pdfPath: destination })
+    run("UPDATE repair_assignments SET status=CASE WHEN status='Assigned' THEN 'Sent to Technician' ELSE status END, sent_at=COALESCE(sent_at,?),updated_at=? WHERE id=?", now(), now(), assignment.id)
+    run('INSERT INTO repair_assignment_events(assignment_id,status,details,user_id,created_at) VALUES (?,?,?,?,?)',
+      assignment.id, 'Sent to Technician', 'Job card sent via WhatsApp · ' + destination, getUser().id, now())
+    await shell.openExternal('https://wa.me/' + international + '?text=' + encodeURIComponent(message))
+    audit('Assignment WhatsApp opened', assignment.job_no + ' · ' + assignment.technician_name)
+    return { pdfPath: destination, phone: international, message, includesCustomerContact: Boolean(assignment.include_customer_contact) }
+  })
+  register('repairs:shareHistory', service, ({ repairId }) => rows(
+    'SELECT s.*,u.name user FROM whatsapp_shares s LEFT JOIN users u ON u.id=s.user_id WHERE s.repair_id=? ORDER BY s.id DESC LIMIT 100', integer(repairId, 'repair ID')))
   register('sales:whatsapp', sales, async ({ id }) => {
     const sale = saleDetail(id)
     const international = phoneInternational(sale.whatsapp_number || sale.phone)
@@ -239,6 +362,7 @@ function registerDocuments(api) {
       warrantyCodes.length ? `Warranty ID: ${warrantyCodes.join(', ')}` : '',
       'Your invoice PDF has been generated. Please attach the PDF file to this chat.',
       `Need help? Call us on ${one("SELECT value FROM settings WHERE key IN ('phone','whatsapp') ORDER BY CASE key WHEN 'phone' THEN 0 ELSE 1 END LIMIT 1")?.value || '072 748 4211'}.`].filter(Boolean).join('\n')
+    logShare({ kind: 'customer', saleId: sale.id, recipientName: sale.customer || '', phone: international, template: 'Invoice', pdfPath: destination })
     await shell.openExternal('https://wa.me/' + international + '?text=' + encodeURIComponent(message))
     if (audit) audit('Invoice WhatsApp opened', sale.invoice_no + ' · ' + destination)
     return { pdfPath: destination, phone: international, message }
@@ -543,6 +667,280 @@ function registerDocuments(api) {
       return { added, updated, skipped }
     })
   })
+
+  // ---- Price Management: repair services, import preview/apply, history ----
+  const priceCellMinor = value => {
+    if (value === null || value === undefined || String(value).trim() === '') return null
+    const cleaned = String(value).replace(/rs\.?/i, '').replace(/,/g, '').trim()
+    const parsed = Number(cleaned)
+    if (!Number.isFinite(parsed) || parsed < 0) return 'invalid'
+    return Math.round(parsed * 100)
+  }
+  const priceHeaderIndex = (headers, aliases) => {
+    const normalized = headers.map(value => String(value ?? '').trim().toLowerCase())
+    for (const alias of aliases) {
+      const index = normalized.indexOf(alias)
+      if (index >= 0) return index
+    }
+    return -1
+  }
+  async function readPriceRows(file) {
+    if (/\.csv$/i.test(file)) return parseCSVRows(file)
+    const { readSheet } = require('read-excel-file/node')
+    return await readSheet(file, 1)
+  }
+  const PRICE_KINDS = ['products', 'services', 'spareParts']
+  function buildPricePreview(kind, rawRows) {
+    if (!rawRows?.length) throw new Error('The selected file has no rows')
+    const headerRowIndex = rawRows.findIndex(row => row?.some(value => ['product id', 'sku', 'service code', 'code', 'id'].includes(String(value ?? '').trim().toLowerCase())))
+    if (headerRowIndex < 0) throw new Error('No recognizable price header row was found (product ID / SKU or service code)')
+    const headers = rawRows[headerRowIndex].map(value => String(value ?? '').trim())
+    const isService = kind === 'services'
+    const columns = isService ? {
+      key: priceHeaderIndex(headers, ['service code', 'code', 'id']),
+      name: priceHeaderIndex(headers, ['service name', 'name']),
+      category: priceHeaderIndex(headers, ['category']),
+      standard: priceHeaderIndex(headers, ['standard price', 'selling price', 'price']),
+      min: priceHeaderIndex(headers, ['min price', 'minimum price']),
+      max: priceHeaderIndex(headers, ['max price', 'maximum price']),
+      duration: priceHeaderIndex(headers, ['duration (minutes)', 'duration minutes', 'duration']),
+      notes: priceHeaderIndex(headers, ['notes'])
+    } : {
+      id: priceHeaderIndex(headers, ['product id', 'item id', 'id']),
+      sku: priceHeaderIndex(headers, ['sku']),
+      buying: priceHeaderIndex(headers, ['buying price', 'cost price', 'cost']),
+      selling: priceHeaderIndex(headers, ['selling price', 'price']),
+      wholesale: priceHeaderIndex(headers, ['wholesale price', 'wholesale'])
+    }
+    if (isService && columns.key < 0) throw new Error('Add a Service Code column')
+    if (!isService && columns.id < 0 && columns.sku < 0) throw new Error('Add a Product ID or SKU column')
+    if (isService && columns.standard < 0) throw new Error('Add a Standard Price column')
+    if (!isService && columns.selling < 0 && columns.buying < 0 && columns.wholesale < 0) throw new Error('Add at least one price column (buying / selling / wholesale)')
+    const val = (row, index) => index >= 0 ? row[index] : undefined
+    const seen = new Set()
+    const preview = []
+    for (let index = headerRowIndex + 1; index < rawRows.length; index++) {
+      const row = rawRows[index] || []
+      if (!row.some(value => value !== null && value !== undefined && String(value).trim() !== '')) continue
+      const rowNo = index + 1
+      const errors = []
+      if (isService) {
+        const code = String(val(row, columns.key) ?? '').trim()
+        const name = String(val(row, columns.name) ?? '').trim()
+        const standard = priceCellMinor(val(row, columns.standard))
+        const minPrice = priceCellMinor(val(row, columns.min))
+        const maxPrice = priceCellMinor(val(row, columns.max))
+        if (!code) errors.push('Missing service code')
+        if (code && seen.has(code.toLowerCase())) errors.push('Duplicate service code in file')
+        if (code) seen.add(code.toLowerCase())
+        if (standard === 'invalid') errors.push('Invalid standard price')
+        if (minPrice === 'invalid') errors.push('Invalid minimum price')
+        if (maxPrice === 'invalid') errors.push('Invalid maximum price')
+        if (typeof standard === 'number' && typeof minPrice === 'number' && minPrice > standard) errors.push('Minimum price exceeds standard price')
+        if (typeof standard === 'number' && typeof maxPrice === 'number' && maxPrice > 0 && standard > maxPrice) errors.push('Standard price exceeds maximum price')
+        const existing = code ? one('SELECT * FROM repair_services WHERE code=? COLLATE NOCASE', code) : null
+        const newValues = {
+          code, name: name || existing?.name || '', category: String(val(row, columns.category) ?? existing?.category ?? 'General').trim() || 'General',
+          standard_minor: standard === 'invalid' || standard === null ? (existing?.standard_price_minor ?? 0) : standard,
+          min_minor: minPrice === 'invalid' || minPrice === null ? (existing?.min_price_minor ?? 0) : minPrice,
+          max_minor: maxPrice === 'invalid' || maxPrice === null ? (existing?.max_price_minor ?? 0) : maxPrice,
+          duration_minutes: Number(val(row, columns.duration)) || existing?.duration_minutes || 0,
+          notes: String(val(row, columns.notes) ?? existing?.notes ?? '')
+        }
+        const changed = !existing || existing.name !== newValues.name || existing.category !== newValues.category ||
+          existing.standard_price_minor !== newValues.standard_minor || existing.min_price_minor !== newValues.min_minor ||
+          existing.max_price_minor !== newValues.max_minor || existing.duration_minutes !== newValues.duration_minutes
+        if (!existing && !name) errors.push('New service needs a service name')
+        if (!existing && standard === null) errors.push('New service needs a standard price')
+        preview.push({ rowNo, entityKey: code, label: name || existing?.name || code || ('Row ' + rowNo),
+          action: errors.length ? 'Error' : existing ? (changed ? 'Update' : 'No change') : 'Create',
+          status: errors.length ? 'Error' : changed ? 'Ready' : 'Unchanged', errors,
+          old: existing ? { name: existing.name, category: existing.category, standard_minor: existing.standard_price_minor,
+            min_minor: existing.min_price_minor, max_minor: existing.max_price_minor, duration_minutes: existing.duration_minutes } : {},
+          next: newValues, entityId: existing?.id || null })
+      } else {
+        const idRaw = columns.id >= 0 ? String(val(row, columns.id) ?? '').trim() : ''
+        const sku = columns.sku >= 0 ? String(val(row, columns.sku) ?? '').trim() : ''
+        const key = idRaw || sku
+        const buying = priceCellMinor(val(row, columns.buying))
+        const selling = priceCellMinor(val(row, columns.selling))
+        const wholesale = priceCellMinor(val(row, columns.wholesale))
+        if (!key) errors.push('Missing product ID / SKU')
+        if (key && seen.has(key.toLowerCase())) errors.push('Duplicate product key in file')
+        if (key) seen.add(key.toLowerCase())
+        if (buying === 'invalid') errors.push('Invalid buying price')
+        if (selling === 'invalid') errors.push('Invalid selling price')
+        if (wholesale === 'invalid') errors.push('Invalid wholesale price')
+        if (kind === 'spareParts' && selling === null) errors.push('Spare-part rows need a selling price')
+        let product = null
+        if (/^\d+$/.test(idRaw)) product = one('SELECT * FROM products WHERE id=? AND archived=0', Number(idRaw))
+        if (!product && sku) product = one('SELECT * FROM products WHERE sku=? COLLATE NOCASE AND archived=0', sku)
+        if (!product && (idRaw || sku)) errors.push('Product not found for ' + key)
+        const next = {}
+        if (typeof buying === 'number') next.buying_minor = buying
+        if (typeof selling === 'number') next.selling_minor = selling
+        if (typeof wholesale === 'number') next.wholesale_minor = wholesale
+        if (!Object.keys(next).length && !errors.length) errors.push('No price columns provided for this row')
+        const changed = product && Object.entries(next).some(([field, value]) =>
+          product[{ buying_minor: 'buying_price', selling_minor: 'selling_price', wholesale_minor: 'wholesale_price' }[field]] * 100 !== value)
+        preview.push({ rowNo, entityKey: key, label: product?.name || sku || key || ('Row ' + rowNo),
+          action: errors.length ? 'Error' : changed ? 'Update' : 'No change',
+          status: errors.length ? 'Error' : changed ? 'Ready' : 'Unchanged', errors,
+          old: product ? { buying_minor: Math.round(product.buying_price * 100), selling_minor: Math.round(product.selling_price * 100),
+            wholesale_minor: Math.round((product.wholesale_price || 0) * 100) } : {},
+          next, entityId: product?.id || null })
+      }
+    }
+    return preview
+  }
+  const recordPriceChange = (entityType, entityId, entityLabel, field, oldMinor, newMinor, batchId, details) => run(
+    'INSERT INTO price_change_history(entity_type,entity_id,entity_label,field,old_minor,new_minor,batch_id,user_id,details,created_at) VALUES (?,?,?,?,?,?,?,?,?,?)',
+    entityType, entityId, entityLabel, field, oldMinor, newMinor, batchId, getUser().id, details, now())
+
+  register('prices:services', staff, () => rows('SELECT * FROM repair_services ORDER BY category,name,code'))
+  register('prices:serviceSave', manage, p => tx(() => {
+    const code = required(p.code, 'service code', 60)
+    const name = required(p.name, 'service name', 150)
+    const standard = minor(p.standardPrice || 0, 'standard price')
+    const minPrice = minor(p.minPrice || 0, 'minimum price')
+    const maxPrice = minor(p.maxPrice || 0, 'maximum price')
+    if (minPrice > standard) throw new Error('Minimum price cannot exceed the standard price')
+    if (maxPrice > 0 && standard > maxPrice) throw new Error('Standard price cannot exceed the maximum price')
+    const existing = p.id ? one('SELECT * FROM repair_services WHERE id=?', integer(p.id, 'service ID')) : null
+    if (p.id && !existing) throw new Error('Repair service not found')
+    const duplicate = one('SELECT id FROM repair_services WHERE code=? COLLATE NOCASE AND id<>?', code, existing?.id || 0)
+    if (duplicate) throw new Error('That service code is already used')
+    const duration = integer(p.durationMinutes || 0, 'duration minutes', 0, 100000)
+    const active = p.active === undefined ? (existing?.active ?? 1) : (p.active ? 1 : 0)
+    let serviceId = existing?.id
+    if (existing) {
+      run('UPDATE repair_services SET code=?,name=?,category=?,standard_price_minor=?,min_price_minor=?,max_price_minor=?,duration_minutes=?,notes=?,active=?,updated_at=? WHERE id=?',
+        code, name, text(p.category || 'General', 'category', 80), standard, minPrice, maxPrice, duration,
+        text(p.notes || '', 'notes', 1000), active, now(), existing.id)
+      if (existing.standard_price_minor !== standard) recordPriceChange('Repair Service', existing.id, name, 'standard_price', existing.standard_price_minor, standard, null, 'Service price edited')
+    } else {
+      serviceId = run('INSERT INTO repair_services(code,name,category,standard_price_minor,min_price_minor,max_price_minor,duration_minutes,notes,active,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
+        code, name, text(p.category || 'General', 'category', 80), standard, minPrice, maxPrice, duration,
+        text(p.notes || '', 'notes', 1000), active, now(), now()).lastInsertRowid
+      recordPriceChange('Repair Service', serviceId, name, 'standard_price', null, standard, null, 'Service created')
+    }
+    audit(existing ? 'Repair service price updated' : 'Repair service created', code + ' · ' + name)
+    return serviceId
+  }))
+  register('prices:export', manage, async ({ kind, template = false }) => {
+    if (!PRICE_KINDS.includes(kind)) throw new Error('Select a price list to export')
+    const userId = getUser().id
+    const writeExcel = require('write-excel-file/node').default
+    let headers, data
+    if (kind === 'services') {
+      headers = ['Service Code', 'Service Name', 'Category', 'Standard Price', 'Min Price', 'Max Price', 'Duration (Minutes)', 'Notes']
+      data = template ? [] : rows('SELECT code,name,category,standard_price_minor,min_price_minor,max_price_minor,duration_minutes,notes FROM repair_services ORDER BY category,name')
+        .map(service => [service.code, service.name, service.category, service.standard_price_minor/100, service.min_price_minor/100,
+          service.max_price_minor/100 || '', service.duration_minutes || '', service.notes])
+    } else if (kind === 'spareParts') {
+      headers = ['Product ID', 'SKU', 'Spare Part Name', 'Selling Price']
+      data = template ? [] : rows("SELECT id,sku,name,selling_price FROM products WHERE archived=0 AND category IN ('Computer','Mobile') ORDER BY name")
+        .map(product => [product.id, product.sku, product.name, product.selling_price])
+    } else {
+      headers = ['Product ID', 'SKU', 'Product Name', 'Buying Price', 'Selling Price', 'Wholesale Price']
+      data = template ? [] : rows('SELECT id,sku,name,buying_price,selling_price,wholesale_price FROM products WHERE archived=0 ORDER BY name')
+        .map(product => [product.id, product.sku, product.name, product.buying_price, product.selling_price, product.wholesale_price || ''])
+    }
+    const header = headers.map(value => ({ value, fontWeight: 'bold', color: '#FFFFFF', backgroundColor: '#2563EB' }))
+    const cells = data.map(row => row.map(value => value == null || value === '' ? null : { value }))
+    const stamp = new Date().toISOString().slice(0, 10)
+    const result = await dialog.showSaveDialog({ title: template ? 'Save price template' : 'Export prices',
+      defaultPath: (template ? 'Bishop_' : 'Bishop_Prices_') + kind + (template ? '_Template_' : '_' + stamp + '_') + '.xlsx',
+      filters: [{ name: 'Excel workbook', extensions: ['xlsx'] }] })
+    if (result.canceled || !result.filePath) return false
+    const bytes = await writeExcel([header, ...cells], { sheet: 'Prices', columns: headers.map(() => ({ width: 24 })) }).toBuffer()
+    if (getUser()?.id !== userId) throw new Error('Sign in again to continue')
+    auth.requirePassword()
+    atomicWrite(result.filePath, bytes)
+    audit(template ? 'Price template downloaded' : 'Prices exported', kind)
+    return true
+  })
+  register('prices:importPreview', manage, async ({ kind }) => {
+    if (!PRICE_KINDS.includes(kind)) throw new Error('Select a price list to import')
+    const selection = await dialog.showOpenDialog({ title: 'Import prices — choose spreadsheet',
+      properties: ['openFile'], filters: [{ name: 'Price spreadsheets', extensions: ['xlsx', 'csv'] }] })
+    if (selection.canceled || !selection.filePaths.length) return null
+    const file = selection.filePaths[0]
+    if (fs.statSync(file).size > 12_000_000) throw new Error('Choose a price file smaller than 12 MB')
+    const previewRows = buildPricePreview(kind, await readPriceRows(file))
+    const summary = { total: previewRows.length,
+      ready: previewRows.filter(row => row.status === 'Ready').length,
+      errors: previewRows.filter(row => row.status === 'Error').length,
+      unchanged: previewRows.filter(row => row.status === 'Unchanged').length,
+      creates: previewRows.filter(row => row.action === 'Create').length,
+      fileName: path.basename(file) }
+    const batchId = tx(() => {
+      const batch = run('INSERT INTO price_import_batches(kind,source_name,status,summary_json,created_by,created_at) VALUES (?,?,?,?,?,?)',
+        kind, path.basename(file), 'Preview', JSON.stringify(summary), getUser().id, now())
+      for (const row of previewRows) run('INSERT INTO price_import_preview_rows(batch_id,row_no,entity_key,label,action,status,errors_json,old_json,new_json) VALUES (?,?,?,?,?,?,?,?,?)',
+        batch.lastInsertRowid, row.rowNo, row.entityKey, row.label, row.action, row.status,
+        JSON.stringify(row.errors), JSON.stringify(row.old), JSON.stringify(row.next))
+      return batch.lastInsertRowid
+    })
+    audit('Price import preview created', kind + ' · ' + summary.ready + ' ready, ' + summary.errors + ' errors')
+    return { batchId, kind, summary, rows: previewRows }
+  })
+  register('prices:importBatch', manage, ({ id }) => {
+    const batch = one('SELECT * FROM price_import_batches WHERE id=?', integer(id, 'batch ID'))
+    if (!batch) throw new Error('Import batch not found')
+    return { ...batch, summary: JSON.parse(batch.summary_json || '{}'),
+      rows: rows('SELECT * FROM price_import_preview_rows WHERE batch_id=? ORDER BY row_no', batch.id).map(row => ({ ...row,
+        errors: JSON.parse(row.errors_json || '[]'), old: JSON.parse(row.old_json || '{}'), next: JSON.parse(row.new_json || '{}') })) }
+  })
+  register('prices:importBatches', manage, () => rows('SELECT b.*,u.name user FROM price_import_batches b LEFT JOIN users u ON u.id=b.created_by ORDER BY b.id DESC LIMIT 50')
+    .map(batch => ({ ...batch, summary: JSON.parse(batch.summary_json || '{}') })))
+  register('prices:importApply', manage, ({ id }) => tx(() => {
+    const batch = one('SELECT * FROM price_import_batches WHERE id=?', integer(id, 'batch ID'))
+    if (!batch) throw new Error('Import batch not found')
+    if (batch.applied_at) throw new Error('This price import has already been applied')
+    const previewRows = rows("SELECT * FROM price_import_preview_rows WHERE batch_id=? AND status='Ready' ORDER BY row_no", batch.id)
+    let updated = 0, created = 0
+    const failures = []
+    for (const row of previewRows) {
+      const next = JSON.parse(row.new_json || '{}')
+      try {
+        if (batch.kind === 'services') {
+          const existing = one('SELECT * FROM repair_services WHERE code=? COLLATE NOCASE', row.entity_key)
+          if (existing) {
+            run('UPDATE repair_services SET name=?,category=?,standard_price_minor=?,min_price_minor=?,max_price_minor=?,duration_minutes=?,notes=?,updated_at=? WHERE id=?',
+              next.name, next.category, next.standard_minor, next.min_minor, next.max_minor, next.duration_minutes, next.notes, now(), existing.id)
+            if (existing.standard_price_minor !== next.standard_minor) recordPriceChange('Repair Service', existing.id, next.name, 'standard_price', existing.standard_price_minor, next.standard_minor, batch.id, 'Price import batch #' + batch.id)
+            updated++
+          } else {
+            const inserted = run('INSERT INTO repair_services(code,name,category,standard_price_minor,min_price_minor,max_price_minor,duration_minutes,notes,active,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,1,?,?)',
+              next.code, next.name, next.category, next.standard_minor, next.min_minor, next.max_minor, next.duration_minutes, next.notes, now(), now())
+            recordPriceChange('Repair Service', inserted.lastInsertRowid, next.name, 'standard_price', null, next.standard_minor, batch.id, 'Price import batch #' + batch.id)
+            created++
+          }
+        } else {
+          const product = /^\d+$/.test(row.entity_key) ? one('SELECT * FROM products WHERE id=? AND archived=0', Number(row.entity_key)) : null
+          const target = product || one('SELECT * FROM products WHERE sku=? COLLATE NOCASE AND archived=0', row.entity_key)
+          if (!target) { failures.push('Row ' + row.row_no + ': product no longer exists'); continue }
+          const fieldMap = { buying_minor: 'buying_price', selling_minor: 'selling_price', wholesale_minor: 'wholesale_price' }
+          const assignments = [], values = []
+          for (const [field, column] of Object.entries(fieldMap)) {
+            if (next[field] === undefined) continue
+            assignments.push(column + '=?'); values.push(next[field]/100)
+            const oldMinor = Math.round((target[column] || 0) * 100)
+            if (oldMinor !== next[field]) recordPriceChange(batch.kind === 'spareParts' ? 'Spare Part' : 'Product', target.id, target.name, column, oldMinor, next[field], batch.id, 'Price import batch #' + batch.id)
+          }
+          if (assignments.length) { run(`UPDATE products SET ${assignments.join(',')},updated_at=? WHERE id=?`, ...values, now(), target.id); updated++ }
+        }
+      } catch (error) { failures.push('Row ' + row.row_no + ': ' + error.message) }
+    }
+    const summary = { ...JSON.parse(batch.summary_json || '{}'), result: { updated, created, failed: failures.length, failures } }
+    run("UPDATE price_import_batches SET status='Applied',summary_json=?,applied_at=? WHERE id=?", JSON.stringify(summary), now(), batch.id)
+    audit('Prices imported', batch.kind + ' · ' + updated + ' updated, ' + created + ' created, ' + failures.length + ' failed')
+    return { batchId: batch.id, updated, created, failed: failures.length, failures }
+  }))
+  register('prices:history', manage, ({ entityType = '' }) => rows(
+    `SELECT h.*,u.name user FROM price_change_history h LEFT JOIN users u ON u.id=h.user_id
+     WHERE (?='' OR h.entity_type=?) ORDER BY h.id DESC LIMIT 200`, entityType, entityType))
 }
 
 module.exports = { registerDocuments }

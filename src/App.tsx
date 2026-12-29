@@ -1,17 +1,17 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type MouseEvent, type ReactNode } from 'react'
 import {
   Activity, Archive, ArrowDownToLine, ArrowLeftRight, BarChart3, Boxes,
   Barcode, Check, ChevronDown, ChevronLeft, ChevronRight, CircleDollarSign, ClipboardCheck, ClipboardList,
   CreditCard, Database, FileClock, FileSpreadsheet, FileText, HardDrive, LayoutDashboard, LockKeyhole, LogOut,
   Menu, Monitor, Package, Plus, Search, Settings, ShieldCheck, ShoppingBag, BriefcaseBusiness,
-  ShoppingCart, Smartphone, Store, Truck, Users, Wrench, X, Zap
+  ShoppingCart, Smartphone, Store, Tags, Truck, Users, Wrench, X, Zap
 } from 'lucide-react'
 import type { AccountSecurity, AuthStatus, Customer, CustomerProfile, FeaturePage, Product, Repair, Role, Sale, SearchHit, SignInChallenge, Summary, User } from './types'
 import { AuthScreen } from './Auth'
 import { AccountSettings, VerifyPassword, type AccountMode } from './AccountSecurity'
-import { ActivityPage, Assistant, BackupPage, CashRegisterPage, CustomerProfileDialog, InvoiceDialog, QuotesPage, RestockPage, SearchDialog, WarrantiesPage } from './Business'
+import { ActivityPage, Assistant, BackupPage, CashRegisterPage, CustomerProfileDialog, InvoiceDialog, PricesPage, QuotesPage, RestockPage, SearchDialog, WarrantiesPage } from './Business'
 import { DiagnosticsPage, RepairBoard, RepairWorkspace } from './Service'
-import { devices, methods, repairStatuses } from './repair-options'
+import { devices, methods, photoCategories, priorities, repairCategories, repairStatuses } from './repair-options'
 import { Badge, Field, InlineError, Modal, Output, Save, Select, Table } from './ui'
 import { dateTime, formValues, manager, messageOf, money, readPhoto, today, useWork } from './ui-helpers'
 import Dashboard from './Dashboard'
@@ -28,7 +28,7 @@ const navigation: { heading: string; items: NavItem[] }[] = [
   { heading: 'Inventory', items: [{ id: 'computer', label: 'Computer Stock', icon: Monitor }, { id: 'mobile', label: 'Mobile Stock', icon: Smartphone }, { id: 'other', label: 'Other Stock', icon: Boxes }, { id: 'purchases', label: 'Purchases', icon: Truck, roles: ['owner','admin'] }, { id: 'suppliers', label: 'Suppliers', icon: BriefcaseBusiness, roles: ['owner','admin'] }, { id: 'restock', label: 'Restock Recommendations', icon: Zap, roles: ['owner','admin'] }] },
   { heading: 'Service Center', items: [{ id: 'repairs', label: 'Repair Jobs', icon: Wrench, roles: ['owner','admin','technician'] }, { id: 'diagnostics', label: 'Smart Diagnostics', icon: Activity, roles: ['owner','admin','technician'] }, { id: 'quality', label: 'Quality Control', icon: ClipboardCheck, roles: ['owner','admin','technician'] }, { id: 'warranties', label: 'Warranty Management', icon: ShieldCheck }] },
   { heading: 'Finance', items: [{ id: 'cash', label: 'Cash Register', icon: Database, roles: ['owner','admin','cashier'] }, { id: 'expenses', label: 'Expenses', icon: CircleDollarSign, roles: ['owner','admin'] }, { id: 'credits', label: 'Credit Payments', icon: CreditCard, roles: ['owner','admin'] }, { id: 'reports', label: 'Financial Reports', icon: BarChart3, roles: ['owner','admin'] }] },
-  { heading: 'Management', items: [{ id: 'staff', label: 'Staff Management', icon: Users, roles: ['owner'] }, { id: 'activity', label: 'Activity Logs', icon: FileClock, roles: ['owner'] }, { id: 'backup', label: 'Backup & Restore', icon: HardDrive, roles: ['owner'] }, { id: 'settings', label: 'Settings', icon: Settings, roles: ['owner'] }] }
+  { heading: 'Management', items: [{ id: 'prices', label: 'Price Management', icon: Tags, roles: ['owner', 'admin'] }, { id: 'staff', label: 'Staff Management', icon: Users, roles: ['owner'] }, { id: 'activity', label: 'Activity Logs', icon: FileClock, roles: ['owner'] }, { id: 'backup', label: 'Backup & Restore', icon: HardDrive, roles: ['owner'] }, { id: 'settings', label: 'Settings', icon: Settings, roles: ['owner'] }] }
 ]
 
 const asString = (value: unknown) => typeof value === 'string' ? value : ''
@@ -402,6 +402,7 @@ function App() {
           {page === 'diagnostics' && <DiagnosticsPage role={user.role} />}
           {page === 'quotes' && <QuotesPage role={user.role} initial={quoteStart} onConsume={() => setQuoteStart(null)} />}
           {page === 'warranties' && <WarrantiesPage role={user.role} />}
+          {page === 'prices' && <PricesPage role={user.role} />}
           {page === 'restock' && <RestockPage />}
           {page === 'cash' && <CashRegisterPage />}
           {page === 'activity' && <ActivityPage key={passwordVerification} />}
@@ -821,6 +822,28 @@ function RecordDialog({ dialog, onClose, onSave, customers, products, suppliers,
   const [movements, setMovements] = useState<RecordValue[]>([])
   const [issue, setIssue] = useState('')
   const [photosBusy, setPhotosBusy] = useState(false)
+  const [repairStep, setRepairStep] = useState(0)
+  const [customerSel, setCustomerSel] = useState(item?.customer_id ? String(item.customer_id) : '')
+  const [customerQuery, setCustomerQuery] = useState('')
+  const [stagedCategory, setStagedCategory] = useState('Received Condition')
+  const [stagedPhotos, setStagedPhotos] = useState<{ id: string; image: string; category: string; description: string }[]>([])
+  const repairSteps = ['Customer & Device', 'Condition & Issues', 'Photos', 'Charges & Schedule', 'Review & Save']
+  const addStagedPhotos = async (files: FileList | null) => {
+    if (!files?.length) return
+    setIssue(''); setPhotosBusy(true)
+    try {
+      const added = await Promise.all([...files].map(async file => ({ id: crypto.randomUUID(), image: await readPhoto(file, 1280), category: stagedCategory, description: '' })))
+      setStagedPhotos(rows => [...rows, ...added].slice(0, 30))
+    } catch (reason) { setIssue(messageOf(reason)) } finally { setPhotosBusy(false) }
+  }
+  const advanceStep = (event: MouseEvent<HTMLButtonElement>) => {
+    const form = event.currentTarget.closest('form')
+    const section = form?.querySelectorAll('section.wizard-step')[repairStep]
+    const invalid = section ? [...section.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>('[required]')].find(field => !String(field.value || '').trim()) : undefined
+    if (invalid) { invalid.focus(); setIssue('Please complete the highlighted field before continuing.'); return }
+    setIssue('')
+    setRepairStep(step => Math.min(repairSteps.length - 1, step + 1))
+  }
   const [purchaseLines, setPurchaseLines] = useState([0])
   const nextLine = useRef(1)
   useEffect(() => {
@@ -849,9 +872,23 @@ function RecordDialog({ dialog, onClose, onSave, customers, products, suppliers,
       if (values.image instanceof File && values.image.size > 0) values.image = await readPhoto(values.image, 420)
       else delete values.image
       if (kind === 'repair') {
-        const files = new FormData(event.currentTarget).getAll('photos').filter(entry => entry instanceof File && entry.size > 0) as File[]
-        if (files.length > 8) throw new Error('Select up to eight photos')
-        values.photos = await Promise.all(files.map(file => readPhoto(file)))
+        delete values.repairPhotoFiles
+        values.physicalDamage = values.physicalDamage === 'on'
+        values.liquidDamage = values.liquidDamage === 'on'
+        values.clearDevicePassword = values.clearDevicePassword === 'on'
+        if (!String(values.devicePassword || '').trim()) delete values.devicePassword
+        values.photos = stagedPhotos.map(photo => ({ image: photo.image, category: photo.category, description: photo.description }))
+        if (customerSel === 'new') {
+          const name = String(values.newCustomerName || '').trim()
+          if (!name) throw new Error('Enter the new customer name')
+          const phone = String(values.newCustomerPhone || '').trim()
+          await window.bishop.saveCustomer({ name, phone, whatsappNumber: String(values.newCustomerWhatsapp || phone).trim(), address: String(values.newCustomerAddress || '').trim(), email: '' })
+          const fresh = await window.bishop.listCustomers({ search: '' })
+          const created = fresh.find(row => row.name === name && String(row.phone || '') === phone) || fresh.find(row => row.name === name)
+          if (!created) throw new Error('The new customer was saved but could not be found — please select them and retry')
+          values.customerId = created.id
+        }
+        delete values.newCustomerName; delete values.newCustomerPhone; delete values.newCustomerWhatsapp; delete values.newCustomerAddress
       }
       void onSave(kind, values)
     } catch (reason) { setIssue(messageOf(reason)) }
@@ -924,36 +961,94 @@ function RecordDialog({ dialog, onClose, onSave, customers, products, suppliers,
         <Field label="Change (+/? units)" name="delta" autoFocus type="number" step="1" required />
         <Select label="Reason" name="reason" options={['Stock count correction','Damaged stock','Goods received','Return to supplier','Other adjustment']} />
       </div>}
-      {kind === 'repair' && <div className="form-grid">
-        <Select label="Customer" name="customerId" defaultValue={String(item?.customer_id || '')}
-          options={[{ label: 'Unassigned', value: '' },...customers.map(row => ({ value: row.id, label: row.name + ' ? ' + row.phone }))]} />
-        <Select label="Device type" name="deviceType" defaultValue={String(item?.device_type || 'Laptop')}
-          options={item?.device_type && !devices.includes(String(item.device_type)) ? [String(item.device_type),...devices] : devices} />
-        <FormField label="Brand" name="brand" value={item?.brand} />
-        <FormField label="Model" name="model" value={item?.model} />
-        <FormField label="Serial number / IMEI" name="serialNumber" value={item?.serial_number} />
-        <FormField label="Expected completion" name="expectedDate" type="date" value={item?.expected_date} />
-        <FormField label="Reported fault" name="reportedFault" required value={item?.reported_fault} />
-        <FormField label="Physical condition" name="physicalCondition" value={item?.physical_condition} />
-        <FormField label="Accessories received" name="accessories" value={item?.accessories} />
-        <FormField label="Assigned technician" name="technician" value={item?.technician} />
-        <FormField label="Estimated cost (Rs.)" name="estimatedCost" type="number" min="0" step=".01" value={item?.estimated_cost ?? 0} />
-        <FormField label="Labour charge (Rs.)" name="labour" type="number" min="0" step=".01" value={Number(item?.labour_minor || 0)/100} />
-        <FormField label="Final cost (Rs.)" name="finalCost" type="number" min="0" step=".01" value={item?.final_cost ?? 0} />
-        <FormField label="Warranty (months)" name="warrantyMonths" type="number" min="0" max="120" value={item?.warranty_months ?? 0} />
-        {item?.id ? <>
-          <Select label="Status" name="status" defaultValue={String(item.status)} options={repairStatuses} />
-          <FormField label="Confirmed diagnosis" name="diagnosis" value={item.diagnosis} />
-          {manager(role) && <label className="checkbox-field"><input name="allowCredit" type="checkbox" /> Authorize an unpaid balance on delivery</label>}
-        </> : <><FormField label="Advance payment (Rs.)" name="advance" type="number" min="0" step=".01" value={0} />
-          <Select label="Advance payment method" name="advanceMethod" options={methods} /></>}
-        <FormField label="Internal notes" name="notes" value={item?.notes} />
-        <Field label="Device photos" type="file" name="photos" accept="image/jpeg,image/png,image/webp" multiple />
-      </div>}
+      {kind === 'repair' && <>
+        <ol className="wizard-steps" aria-label="Repair intake progress">{repairSteps.map((name, index) =>
+          <li key={name} className={index === repairStep ? 'current' : index < repairStep ? 'done' : undefined} aria-current={index === repairStep ? 'step' : undefined}>
+            <span>{index + 1}</span>{name}</li>)}</ol>
+        <section className="wizard-step" hidden={repairStep !== 0}>
+          <div className="form-grid">
+            <label className="field"><span>Search customer</span><input value={customerQuery} onChange={event => setCustomerQuery(event.target.value)} placeholder="Name or phone number" /></label>
+            <Select label="Customer" name="customerId" value={customerSel} onChange={setCustomerSel}
+              options={[{ label: 'Unassigned / walk-in', value: '' },
+                ...customers.filter(row => !customerQuery || (row.name + ' ' + row.phone).toLowerCase().includes(customerQuery.toLowerCase()))
+                  .map(row => ({ value: row.id, label: row.name + ' · ' + row.phone })),
+                { label: '+ New customer', value: 'new' }]} />
+            {customerSel === 'new' && <>
+              <FormField label="New customer name" name="newCustomerName" required value="" />
+              <FormField label="New customer phone" name="newCustomerPhone" type="tel" value="" />
+              <FormField label="WhatsApp number" name="newCustomerWhatsapp" type="tel" value="" />
+              <FormField label="Address" name="newCustomerAddress" value="" />
+            </>}
+            <Select label="Device type" name="deviceType" defaultValue={String(item?.device_type || 'Laptop')}
+              options={item?.device_type && !devices.includes(String(item.device_type)) ? [String(item.device_type),...devices] : devices} />
+            <FormField label="Brand" name="brand" value={item?.brand} />
+            <FormField label="Model" name="model" value={item?.model} />
+            <FormField label="Serial number / IMEI" name="serialNumber" value={item?.serial_number} />
+            <Select label="Repair category" name="repairCategory" defaultValue={String(item?.repair_category || '')}
+              options={[{ value: '', label: 'Not categorized' }, ...repairCategories]} />
+            <Select label="Priority" name="priority" defaultValue={String(item?.priority || 'Normal')} options={priorities} />
+          </div>
+        </section>
+        <section className="wizard-step" hidden={repairStep !== 1}>
+          <div className="form-grid">
+            <FormField label="Reported fault" name="reportedFault" required value={item?.reported_fault} />
+            <FormField label="Reported issues / symptoms" name="reportedIssues" value={item?.reported_issues} />
+            <FormField label="Initial diagnosis" name="diagnosis" value={item?.diagnosis} />
+            <FormField label="Physical condition" name="physicalCondition" value={item?.physical_condition} />
+            <FormField label="Accessories received" name="accessories" value={item?.accessories} />
+            <label className="checkbox-field"><input name="physicalDamage" type="checkbox" defaultChecked={Number(item?.physical_damage || 0) === 1} /> Physical damage visible</label>
+            <label className="checkbox-field"><input name="liquidDamage" type="checkbox" defaultChecked={Number(item?.liquid_damage || 0) === 1} /> Liquid damage suspected</label>
+            <FormField label="Device password (optional, stored encrypted)" name="devicePassword" type="password" autoComplete="off"
+              value="" placeholder={item?.has_device_password ? 'Leave blank to keep the saved password' : 'Only if the customer provided it'} />
+            {Boolean(item?.has_device_password) && <label className="checkbox-field"><input name="clearDevicePassword" type="checkbox" /> Remove the saved device password</label>}
+            <FormField label="Internal notes" name="notes" value={item?.notes} />
+          </div>
+          <p className="muted">Device passwords are encrypted on this computer and are only shown to managers when needed.</p>
+        </section>
+        <section className="wizard-step" hidden={repairStep !== 2}>
+          <div className="form-grid">
+            <Select label="Photo category for new photos" name="stagedPhotoCategory" value={stagedCategory} onChange={setStagedCategory} options={photoCategories} />
+            <Field label="Add device photos" type="file" name="repairPhotoFiles" accept="image/jpeg,image/png,image/webp" multiple
+              onChange={event => void addStagedPhotos(event.currentTarget.files)} />
+          </div>
+          <p className="muted">Photos are resized automatically for storage while keeping repair detail visible. You can add more later in the job&apos;s Photos tab.</p>
+          {stagedPhotos.length > 0 && <div className="staged-photos">{stagedPhotos.map(photo =>
+            <figure key={photo.id}><img src={photo.image} alt={photo.category} />
+              <figcaption>{photo.category}</figcaption>
+              <button type="button" className="button secondary" onClick={() => setStagedPhotos(rows => rows.filter(row => row.id !== photo.id))}>Remove</button></figure>)}</div>}
+        </section>
+        <section className="wizard-step" hidden={repairStep !== 3}>
+          <div className="form-grid">
+            <FormField label="Assigned technician" name="technician" value={item?.technician} />
+            <FormField label="Expected completion" name="expectedDate" type="date" value={item?.expected_date} />
+            <FormField label="Estimated cost (Rs.)" name="estimatedCost" type="number" min="0" step=".01" value={item?.estimated_cost ?? 0} />
+            <FormField label="Labour charge (Rs.)" name="labour" type="number" min="0" step=".01" value={Number(item?.labour_minor || 0)/100} />
+            <FormField label="Final cost (Rs.)" name="finalCost" type="number" min="0" step=".01" value={item?.final_cost ?? 0} />
+            <FormField label="Warranty (months)" name="warrantyMonths" type="number" min="0" max="120" value={item?.warranty_months ?? 0} />
+            {!item?.id && <><FormField label="Advance payment (Rs.)" name="advance" type="number" min="0" step=".01" value={0} />
+              <Select label="Advance payment method" name="advanceMethod" options={methods} /></>}
+          </div>
+        </section>
+        <section className="wizard-step" hidden={repairStep !== 4}>
+          <dl className="details-grid">
+            <div><dt>Customer</dt><dd>{customerSel === 'new' ? 'New customer (details from step 1)' : customers.find(row => String(row.id) === customerSel)?.name || 'Walk-in / unassigned'}</dd></div>
+            <div><dt>Photos to attach</dt><dd>{stagedPhotos.length}</dd></div>
+            <div><dt>Category & priority</dt><dd>{String(item?.repair_category || 'General')} · {String(item?.priority || 'Normal')}</dd></div>
+          </dl>
+          {Boolean(item?.id) && <div className="form-grid">
+            <Select label="Status" name="status" defaultValue={String(item?.status || '')} options={repairStatuses} />
+            {manager(role) && <label className="checkbox-field"><input name="allowCredit" type="checkbox" /> Authorize an unpaid balance on delivery</label>}
+          </div>}
+          <p className="muted">Review the earlier steps, then save. You can go back with the Back button without losing entries.</p>
+        </section>
+      </>}
       <InlineError message={issue || error} />
       <div className="dialog-actions">
         <button type="button" className="button secondary" onClick={event => event.currentTarget.closest('dialog')?.requestClose()}>Cancel</button>
-        <Save busy={busy || photosBusy} />
+        {kind === 'repair' && repairStep > 0 && <button type="button" className="button secondary" onClick={() => setRepairStep(step => step - 1)}>Back</button>}
+        {kind === 'repair' && repairStep < repairSteps.length - 1
+          ? <button type="button" className="button primary" disabled={photosBusy} onClick={advanceStep}>Next: {repairSteps[repairStep + 1]}</button>
+          : <Save busy={busy || photosBusy} />}
       </div>
     </form>
   </Modal>

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { ArrowRight, CalendarClock, Check, Copy, FileSpreadsheet, MessageCircle, Plus, Search, ShieldCheck, Sparkles, X } from 'lucide-react'
-import type { Customer, CustomerProfile, Product, Quote, QuoteLine, Repair, Restock, Role, Row, SaleDetail, SearchHit } from './types'
+import type { Customer, CustomerProfile, PriceBatch, PricePreviewRow, Product, Quote, QuoteLine, Repair, RepairService, Restock, Role, Row, SaleDetail, SearchHit } from './types'
 import { Badge, Empty, Field, Heading, InlineError, Modal, Output, Save, Select, Skeleton, Table, TextArea } from './ui'
 import { dateOnly, dateTime, formValues, manager, messageOf, money, str, today, useWork } from './ui-helpers'
 import { devices, methods } from './repair-options'
@@ -240,6 +240,8 @@ function QuoteEditor({ quote, linked, role, onClose, onSaved }: { quote?: Quote;
       </div>)}
       <button type="button" className="button secondary" onClick={() => setLines(rows => [...rows,{ ...initialLine }])}><Plus size={15} /> Add line</button>
       <div className="form-grid"><Field label="Discount (Rs.)" name="discount" type="number" min="0" step=".01" defaultValue={(quote?.revision.discount_minor || 0)/100} />
+        <Field label="Estimated completion (days)" name="estimatedDays" type="number" min="0" max="3650" defaultValue={quote?.revision.estimated_days || 0} />
+        <Field label="Repair warranty (months)" name="warrantyMonths" type="number" min="0" max="120" defaultValue={quote?.revision.warranty_months || 0} />
         <div className="current-stock">Subtotal<strong>{money(lines.reduce((sum, line) => sum + line.quantity*line.unitMinor,0)/100)}</strong></div></div>
       <TextArea label="Quotation notes" name="notes" value={quote?.revision.notes} /><InlineError message={error} /><Save busy={busy}>Save quotation</Save>
     </form>
@@ -463,6 +465,160 @@ export function ActivityPage() {
   return <><Heading title="Activity Logs" description="Review account actions and changes to business records." /><InlineError message={error} />
     {busy ? <Skeleton /> : <Table rows={rows} columns={[{ label: 'Time', cell: row => dateTime(row.created_at) },{ label: 'User', cell: row => str(row.user || 'System') },
       { label: 'Action', cell: row => str(row.action) },{ label: 'Details', cell: row => str(row.details) }]} />}</>
+}
+
+const priceKinds = [
+  { id: 'products', label: 'Product Prices' },
+  { id: 'spareParts', label: 'Spare Part Prices' },
+  { id: 'services', label: 'Repair Service Prices' }
+] as const
+type PriceKind = typeof priceKinds[number]['id']
+const priceChangeText = (row: PricePreviewRow) => {
+  const format = (values: Row) => Object.entries(values)
+    .filter(([key]) => key.endsWith('_minor'))
+    .map(([key, value]) => `${key.replace('_minor', '').replace(/^\w/, letter => letter.toUpperCase())}: ${money(Number(value) / 100)}`)
+    .join(' · ') || '—'
+  return <>{format(row.old)}<br /><strong>{format(row.next)}</strong></>
+}
+
+export function PricesPage({ role }: { role: Role }) {
+  const [kind, setKind] = useState<PriceKind>('products')
+  const [products, setProducts] = useState<Product[]>([])
+  const [services, setServices] = useState<RepairService[]>([])
+  const [batches, setBatches] = useState<PriceBatch[]>([])
+  const [history, setHistory] = useState<Row[]>([])
+  const [preview, setPreview] = useState<(PriceBatch & { rows: PricePreviewRow[] }) | null>(null)
+  const [notice, setNotice] = useState('')
+  const [editingService, setEditingService] = useState<RepairService | 'new' | null>(null)
+  const { error, busy, perform } = useWork()
+  const refresh = useCallback(async () => {
+    const [productRows, serviceRows, batchRows, historyRows] = await Promise.all([
+      window.bishop.listProducts({ search: '', category: '' }),
+      window.bishop.request<RepairService[]>('prices:services'),
+      window.bishop.request<PriceBatch[]>('prices:importBatches'),
+      window.bishop.request<Row[]>('prices:history', {})
+    ])
+    setProducts(productRows); setServices(serviceRows); setBatches(batchRows); setHistory(historyRows)
+  }, [])
+  useEffect(() => { if (manager(role)) void perform(refresh) }, [perform, refresh, role])
+  if (!manager(role)) return <><Heading title="Price Management" description="Product, spare-part and repair service prices." />
+    <Empty title="Manager access required" detail="Only owners and admins can view or change price lists." /></>
+  const visibleProducts = kind === 'spareParts'
+    ? products.filter(product => ['Computer', 'Mobile'].includes(product.category))
+    : products
+  const doExport = (template: boolean) => void perform(async () => {
+    const done = await window.bishop.request<boolean>('prices:export', { kind, template })
+    setNotice(done ? (template ? 'Template saved' : 'Price list exported') : 'Export cancelled')
+  })
+  const doPreview = () => void perform(async () => {
+    setNotice('')
+    const result = await window.bishop.request<{ batchId: number; kind: PriceKind; summary: Row; rows: PricePreviewRow[] }>('prices:importPreview', { kind })
+    if (!result) return
+    setPreview({ id: result.batchId, kind: result.kind, source_name: str(result.summary.fileName), status: 'Preview', created_at: '', summary: result.summary, rows: result.rows })
+    await refresh()
+  })
+  const doApply = () => void perform(async () => {
+    if (!preview) return
+    if (!window.confirm('Apply the validated price changes in this preview? Current prices will be replaced for the ready rows.')) return
+    const result = await window.bishop.request<{ updated: number; created: number; failed: number; failures: string[] }>('prices:importApply', { id: preview.id })
+    setNotice(`Import applied — ${result.updated} updated, ${result.created} created, ${result.failed} failed` +
+      (result.failures.length ? '. ' + result.failures.join(' · ') : ''))
+    setPreview(null)
+    await refresh()
+  })
+  const openBatch = (id: number) => void perform(async () => {
+    const batch = await window.bishop.request<PriceBatch>('prices:importBatch', { id })
+    setPreview({ ...batch, rows: batch.rows || [] })
+  })
+  return <><Heading title="Price Management" description="Export, validate and safely update product, spare-part and repair service prices." />
+    <InlineError message={error} />{notice && <p role="status">{notice}</p>}
+    <div className="page-tools"><div className="segmented" aria-label="Price list">{priceKinds.map(item =>
+      <button key={item.id} aria-pressed={kind === item.id} onClick={() => { setKind(item.id); setPreview(null) }}>{item.label}</button>)}</div></div>
+    <section className="panel feature-panel">
+      <div className="panel-heading"><div><h2>{priceKinds.find(item => item.id === kind)?.label}</h2>
+        <p>Imports always show a preview with old vs new prices before anything changes.</p></div>
+        <div className="actions">
+          <button className="button secondary" disabled={busy} onClick={() => doExport(false)}><FileSpreadsheet size={15} /> Export XLSX</button>
+          <button className="button secondary" disabled={busy} onClick={() => doExport(true)}>Download template</button>
+          <button className="button primary" disabled={busy} onClick={doPreview}><FileSpreadsheet size={15} /> Import spreadsheet</button>
+        </div></div>
+      {kind === 'services' ? <><div className="actions"><button className="button primary" disabled={busy} onClick={() => setEditingService('new')}><Plus size={15} /> Add repair service</button></div>
+        <Table rows={services} empty="No repair services yet — add your first service or import a spreadsheet" columns={[
+          { label: 'Code', cell: service => str(service.code) }, { label: 'Service', cell: service => str(service.name) },
+          { label: 'Category', cell: service => str(service.category) },
+          { label: 'Standard price', cell: service => money(Number(service.standard_price_minor) / 100) },
+          { label: 'Min – Max', cell: service => money(Number(service.min_price_minor) / 100) + ' – ' + (Number(service.max_price_minor) ? money(Number(service.max_price_minor) / 100) : '—') },
+          { label: 'Duration', cell: service => Number(service.duration_minutes) ? service.duration_minutes + ' min' : '—' },
+          { label: 'Active', cell: service => <Badge status={service.active ? 'Active' : 'Inactive'} /> },
+          { label: 'Edit', cell: service => <button className="button secondary" onClick={() => setEditingService(service as RepairService)}>Edit</button> }]} /></>
+      : <Table rows={visibleProducts} empty="No products in this price list" columns={[
+          { label: 'Product ID', cell: product => str(product.id) }, { label: 'SKU', cell: product => str(product.sku) },
+          { label: 'Name', cell: product => str(product.name) },
+          ...(kind === 'products' ? [{ label: 'Buying price', cell: (product: Product) => money(Number(product.buying_price || 0)) }] : []),
+          { label: 'Selling price', cell: product => money(Number(product.selling_price)) },
+          ...(kind === 'products' ? [{ label: 'Wholesale price', cell: (product: Product) => product.wholesale_price ? money(Number(product.wholesale_price)) : '—' }] : [])]} />}
+    </section>
+    {preview && <section className="panel feature-panel">
+      <div className="panel-heading"><div><h2>Import preview — batch #{preview.id}</h2>
+        <p>{str(preview.source_name)} · {Number(preview.summary.ready || 0)} ready · {Number(preview.summary.errors || 0)} errors · {Number(preview.summary.unchanged || 0)} unchanged · {Number(preview.summary.creates || 0)} to create</p></div>
+        {preview.status !== 'Applied' && <div className="actions">
+          <button className="button secondary" onClick={() => setPreview(null)}>Discard preview</button>
+          <button className="button primary" disabled={busy || !Number(preview.summary.ready || 0)} onClick={doApply}>Confirm & apply prices</button></div>}</div>
+      <Table rows={preview.rows || []} empty="No rows in this import" columns={[
+        { label: 'Row', cell: row => str(row.rowNo ?? row.row_no) }, { label: 'Key', cell: row => str(row.entityKey ?? row.entity_key) },
+        { label: 'Item', cell: row => str(row.label) }, { label: 'Action', cell: row => <Badge status={str(row.action)} /> },
+        { label: 'Status', cell: row => <Badge status={str(row.status)} /> },
+        { label: 'Old → New price', cell: row => priceChangeText(row as PricePreviewRow) },
+        { label: 'Errors', cell: row => Array.isArray(row.errors) && row.errors.length ? (row.errors as string[]).join(' · ') : '—' }]} />
+    </section>}
+    <section className="feature-stack">
+      <div className="panel feature-panel"><h2>Import history</h2>
+        <Table rows={batches} empty="No imports yet" columns={[
+          { label: 'Batch', cell: batch => '#' + str(batch.id) }, { label: 'List', cell: batch => str(batch.kind) },
+          { label: 'File', cell: batch => str(batch.source_name) }, { label: 'Status', cell: batch => <Badge status={str(batch.status)} /> },
+          { label: 'By', cell: batch => str(batch.user) }, { label: 'Created', cell: batch => dateTime(batch.created_at) },
+          { label: 'Result', cell: batch => { const result = batch.summary?.result as Row | undefined
+            return result ? `${result.updated} updated · ${result.created} created · ${result.failed} failed` : 'Preview only' } },
+          { label: 'View', cell: batch => <button className="button secondary" onClick={() => openBatch(Number(batch.id))}>Details</button> }]} />
+      </div>
+      <div className="panel feature-panel"><h2>Price change history</h2>
+        <Table rows={history} empty="No price changes recorded yet" columns={[
+          { label: 'Time', cell: row => dateTime(row.created_at) }, { label: 'Item', cell: row => str(row.entity_type) + ' · ' + str(row.entity_label) },
+          { label: 'Field', cell: row => str(row.field) },
+          { label: 'Old price', cell: row => row.old_minor == null ? '—' : money(Number(row.old_minor) / 100) },
+          { label: 'New price', cell: row => row.new_minor == null ? '—' : money(Number(row.new_minor) / 100) },
+          { label: 'Source', cell: row => str(row.details) }, { label: 'By', cell: row => str(row.user) }]} />
+      </div>
+    </section>
+    {editingService && <ServiceEditor service={editingService === 'new' ? undefined : editingService} onClose={() => setEditingService(null)}
+      onSaved={() => { setEditingService(null); void perform(refresh) }} />}
+  </>
+}
+function strictNumber(value: unknown) { const parsed = Number(value); return Number.isFinite(parsed) ? parsed : 0 }
+
+function ServiceEditor({ service, onClose, onSaved }: { service?: RepairService; onClose: () => void; onSaved: () => void }) {
+  const { busy, error, perform } = useWork()
+  return <Modal title={service ? 'Edit repair service' : 'Add repair service'} onClose={onClose}>
+    <form className="feature-form" data-dirty onSubmit={event => {
+      event.preventDefault(); const values = formValues(event)
+      void perform(async () => { await window.bishop.request('prices:serviceSave',
+        { ...values, id: service?.id, standardPrice: strictNumber(values.standardPrice), minPrice: strictNumber(values.minPrice),
+          maxPrice: strictNumber(values.maxPrice), durationMinutes: strictNumber(values.durationMinutes), active: values.active === 'on' }); onSaved() })
+    }}>
+      <div className="form-grid">
+        <Field label="Service code" name="code" required defaultValue={service?.code} />
+        <Field label="Service name" name="name" required defaultValue={service?.name} />
+        <Field label="Category" name="category" defaultValue={service?.category || 'General'} />
+        <Field label="Standard price (Rs.)" name="standardPrice" type="number" min="0" step=".01" required defaultValue={service ? service.standard_price_minor / 100 : 0} />
+        <Field label="Minimum price (Rs.)" name="minPrice" type="number" min="0" step=".01" defaultValue={service ? service.min_price_minor / 100 : 0} />
+        <Field label="Maximum price (Rs.)" name="maxPrice" type="number" min="0" step=".01" defaultValue={service ? service.max_price_minor / 100 : 0} />
+        <Field label="Duration (minutes)" name="durationMinutes" type="number" min="0" defaultValue={service?.duration_minutes || 0} />
+        <label className="checkbox-field"><input type="checkbox" name="active" defaultChecked={service ? Boolean(service.active) : true} /> Active</label>
+        <TextArea label="Notes" name="notes" value={service?.notes} />
+      </div>
+      <InlineError message={error} /><Save busy={busy}>Save service</Save>
+    </form>
+  </Modal>
 }
 
 export function BackupPage({ onRestored }: { onRestored: () => void }) {

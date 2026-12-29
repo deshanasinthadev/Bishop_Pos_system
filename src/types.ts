@@ -1,13 +1,35 @@
 export type Role = 'owner' | 'admin' | 'cashier' | 'technician'
 export type Row = Record<string, unknown>
-export type FeaturePage = 'quotes' | 'diagnostics' | 'quality' | 'warranties' | 'cash' | 'activity' | 'restock'
+export type FeaturePage = 'quotes' | 'diagnostics' | 'quality' | 'warranties' | 'cash' | 'activity' | 'restock' | 'prices'
 export interface SearchHit { id: number; title: string; detail: string; kind: 'Product' | 'Customer' | 'Invoice' | 'Repair'; category?: string }
 export interface Restock {
   recommendations: { id: number; name: string; sku: string; quantity: number; recommend: number; cost: number; priority: string }[]
   missing: string[]; budget: number; spent: number; remaining: number
 }
 export interface QuoteLine { kind: string; productId: number | null; description: string; unitMinor: number; quantity: number }
-export interface Revision { revision: number; lines: QuoteLine[]; notes: string; total_minor: number; discount_minor: number; created_at: string }
+export interface Revision { revision: number; lines: QuoteLine[]; notes: string; total_minor: number; discount_minor: number; created_at: string; estimated_days?: number; warranty_months?: number }
+export interface RepairPhoto { id: number; image: string; category: string; description: string; created_at: string; updated_at?: string }
+export interface AssignmentEvent { id: number; status: string; details: string; user?: string; created_at: string }
+export interface AssignmentRecord extends Row {
+  id: number; repair_id: number; technician_name: string; center_name: string; phone: string; whatsapp_number: string
+  status: string; description: string; expected_date: string; agreed_cost: number; agreed_cost_minor: number
+  include_customer_contact: number; diagnosis: string; quotation_notes: string; required_parts: string
+  repair_notes: string; completed_work: string; final_cost: number | null; sent_at?: string; accepted_at?: string; completed_at?: string
+  events: AssignmentEvent[]
+}
+export interface RepairService extends Row {
+  id: number; code: string; name: string; category: string; standard_price_minor: number; min_price_minor: number
+  max_price_minor: number; duration_minutes: number; notes: string; active: number
+}
+export interface PricePreviewRow {
+  rowNo?: number; row_no?: number; entityKey?: string; entity_key?: string; label: string; action: string; status: string
+  errors: string[]; old: Row; next: Row
+}
+export interface PriceBatch {
+  id: number; kind: string; source_name: string; status: string; applied_at?: string; created_at: string; user?: string
+  summary: Row & { result?: { updated: number; created: number; failed: number; failures: string[] } }
+  rows?: PricePreviewRow[]
+}
 export interface Quote {
   id: number; quote_no: string; customer_id: number; repair_id: number | null; customer: string; expires_on: string
   status: string; revision: Revision; revisions: Revision[]; events: Row[]
@@ -32,7 +54,8 @@ export interface CustomerProfile {
 }
 export interface RepairDetail extends Repair {
   parts: Row[]; checklist: string[]; quality: (Row & { results: Record<string, string> })[]
-  events: Row[]; payments: Row[]; photos: { id: number; image: string }[]; warranties: Row[]
+  events: Row[]; payments: Row[]; photos: RepairPhoto[]; warranties: Row[]
+  assignments: AssignmentRecord[]; whatsapp_number?: string | null; address?: string | null
 }
 
 export interface User {
@@ -138,6 +161,15 @@ export interface Repair {
   accessories: string
   labour_minor: number
   warranty_months: number
+  reported_issues?: string
+  physical_damage?: number
+  liquid_damage?: number
+  repair_category?: string
+  priority?: string
+  has_device_password?: boolean
+  photo_count?: number
+  assignment_status?: string | null
+  whatsapp_number?: string | null
   created_at: string
 }
 

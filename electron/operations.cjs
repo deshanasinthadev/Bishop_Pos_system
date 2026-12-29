@@ -56,6 +56,16 @@ const phoneKey = value => {
   if (digits.length === 9 && !digits.startsWith('0')) return '0' + digits
   return digits
 }
+const phoneInternational = value => {
+  const digits = String(value ?? '').replace(/\D/g, '')
+  if (!digits) return ''
+  return digits.startsWith('0') ? '94' + digits.slice(1) : digits.length === 9 ? '94' + digits : digits
+}
+const PHOTO_CATEGORIES = ['Received Condition', 'Device Front', 'Device Back', 'Screen Condition', 'Damage', 'Serial Number',
+  'Internal Components', 'Diagnosis', 'Repair Process', 'Before Repair', 'After Repair', 'Final Testing', 'Other']
+const ASSIGNMENT_STATUSES = ['Assigned', 'Sent to Technician', 'Accepted', 'Under Diagnosis', 'Quotation Received',
+  'Approved', 'Repairing', 'Completed', 'Returned']
+const REPAIR_PRIORITIES = ['Low', 'Normal', 'High', 'Urgent']
 const DEFAULT_WARRANTY_TERMS = 'Covers manufacturing defects under normal use. Physical damage, liquid damage, misuse, unauthorized opening or repair, and consumable wear are excluded. Please retain this invoice for every warranty claim.'
 const WARRANTY_TYPES = ['Parts & Labour', 'Parts Only', 'Labour Only', 'Manufacturer Warranty', 'Shop Warranty', 'Repair Workmanship', 'No Warranty']
 const reference = prefix => `${prefix}-${crypto.randomBytes(6).toString('hex').toUpperCase()}`
@@ -78,7 +88,7 @@ function registerExtensions(context) {
     run('INSERT INTO stock_movements(product_id,quantity_delta,reason,reference,created_at) VALUES (?,?,?,?,?)',
       productId, delta, reason, ref, now())
   }
-  const api = { ...context, run, tx, required, movement, minor, integer, paymentMethod, localDay, checkedDate, addMonths, addDays, warrantyExpiry, phoneKey, DEFAULT_WARRANTY_TERMS, WARRANTY_TYPES, reference, manage, service, sales, staff }
+  const api = { ...context, run, tx, required, movement, minor, integer, paymentMethod, localDay, checkedDate, addMonths, addDays, warrantyExpiry, phoneKey, phoneInternational, PHOTO_CATEGORIES, ASSIGNMENT_STATUSES, REPAIR_PRIORITIES, DEFAULT_WARRANTY_TERMS, WARRANTY_TYPES, reference, manage, service, sales, staff }
   const repairs = registerRepairs(api)
   const commerce = registerCommerce({ ...api, ...repairs })
   const insights = registerInsights({ ...api, ...repairs, ...commerce })
@@ -94,4 +104,4 @@ function registerExtensions(context) {
   }))
 }
 
-module.exports = { registerExtensions, minor, paymentMethod, imageData, localDay, addMonths, addDays, warrantyExpiry, phoneKey, DEFAULT_WARRANTY_TERMS, WARRANTY_TYPES }
+module.exports = { registerExtensions, minor, paymentMethod, imageData, localDay, addMonths, addDays, warrantyExpiry, phoneKey, phoneInternational, PHOTO_CATEGORIES, ASSIGNMENT_STATUSES, REPAIR_PRIORITIES, DEFAULT_WARRANTY_TERMS, WARRANTY_TYPES }

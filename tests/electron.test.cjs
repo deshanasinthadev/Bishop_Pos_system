@@ -31,6 +31,12 @@ test('SQLite sale, stock, profit, role boundaries, repairs and backup', async (t
   const electron = {
     app,
     BrowserWindow,
+    safeStorage: {
+      isEncryptionAvailable: () => true,
+      encryptString: value => Buffer.from(Buffer.from(String(value), 'utf8').reverse()),
+      decryptString: value => Buffer.from(value).reverse().toString('utf8')
+    },
+    shell: { openExternal: async () => {} },
     ipcMain: { handle: (name, handler) => handlers.set(name, handler) },
     dialog: {
       showSaveDialog: async () => ({ canceled: false, filePath: backupPath }),
@@ -319,6 +325,132 @@ test('SQLite sale, stock, profit, role boundaries, repairs and backup', async (t
     assert.equal((await invoke('products:list', { search: 'SW-NEW' })).length, 0)
     assert.equal((await invoke('sales:list')).length, 1)
     assert.ok((await invoke('backup:list')).some(row => row.name.startsWith('before-restore-')))
+  })
+
+  await t.test('advanced repairs, external assignment, quotation gate and price imports', async () => {
+    assert.equal((await invoke('auth:status')).user.username, 'owner')
+    await invoke('customers:save', { name: 'Repair customer', phone: '0779998888', whatsappNumber: '0779998888' })
+    const customer = (await invoke('customers:list', { search: '0779998888' }))[0]
+    const tinyPng = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII='
+    const jobNo = await invoke('repairs:save', {
+      customerId: customer.id, deviceType: 'Laptop', brand: 'HP', model: 'Victory 15', serialNumber: 'HP-001',
+      reportedFault: 'No power', reportedIssues: 'Sparks near hinge', diagnosis: 'Initial: suspected motherboard short',
+      physicalDamage: true, liquidDamage: false, repairCategory: 'Motherboard Repair', priority: 'Urgent',
+      devicePassword: 'pin1234', technician: 'Nimal', estimatedCost: 15000, expectedDate: '2099-01-01', warrantyMonths: 3,
+      photos: [{ image: tinyPng, category: 'Received Condition', description: 'Hinge damage visible' }]
+    })
+    const created = (await invoke('repairs:list', { search: 'HP-001' }))[0]
+    assert.equal(created.job_no, jobNo)
+    assert.equal(created.priority, 'Urgent')
+    assert.equal(created.physical_damage, 1)
+    assert.equal(created.has_device_password, true)
+    assert.equal(created.device_password_enc, undefined)
+    assert.equal(created.photo_count, 1)
+    let detail = await invoke('repairs:detail', { id: created.id })
+    assert.equal(detail.photos[0].category, 'Received Condition')
+    assert.equal(detail.photos[0].description, 'Hinge damage visible')
+    assert.equal(await invoke('repairs:devicePassword', { id: created.id }), 'pin1234')
+    await invoke('repairs:photoAdd', { repairId: created.id, photos: [{ image: tinyPng, category: 'Damage', description: 'Cracked hinge' }] })
+    detail = await invoke('repairs:detail', { id: created.id })
+    const damagePhoto = detail.photos.find(photo => photo.category === 'Damage')
+    assert.ok(damagePhoto)
+    await invoke('repairs:photoUpdate', { id: damagePhoto.id, description: 'Cracked hinge close-up' })
+    detail = await invoke('repairs:detail', { id: created.id })
+    assert.equal(detail.photos.find(photo => photo.id === damagePhoto.id).description, 'Cracked hinge close-up')
+    await invoke('repairs:photoDelete', { id: damagePhoto.id })
+    detail = await invoke('repairs:detail', { id: created.id })
+    assert.equal(detail.photos.length, 1)
+
+    const assignment = await invoke('repairs:assignmentSave', {
+      repairId: created.id, technicianName: 'External Tech', centerName: 'City Repairs', phone: '0711111111',
+      whatsappNumber: '0711111111', description: 'Board level diagnosis and repair', expectedDate: '2099-01-05', agreedCost: 8000
+    })
+    assert.equal(assignment.status, 'Assigned')
+    assert.equal(assignment.agreed_cost, 8000)
+    assert.equal(assignment.include_customer_contact, 0)
+    let updated = await invoke('repairs:assignmentStatus', { id: assignment.id, status: 'Sent to Technician' })
+    assert.equal(updated.status, 'Sent to Technician')
+    assert.ok(updated.sent_at)
+    updated = await invoke('repairs:assignmentStatus', { id: assignment.id, status: 'Quotation Received',
+      diagnosis: 'Shorted charging IC', quotationNotes: 'Replace IC and board traces', requiredParts: 'Charging IC', finalCost: 9500 })
+    assert.equal(updated.diagnosis, 'Shorted charging IC')
+    assert.equal(updated.final_cost, 9500)
+    updated = await invoke('repairs:assignmentStatus', { id: assignment.id, status: 'Completed', completedWork: 'IC replaced, device charging' })
+    assert.equal(updated.status, 'Completed')
+    assert.ok(updated.completed_at)
+    detail = await invoke('repairs:detail', { id: created.id })
+    assert.equal(detail.reported_fault, 'No power')
+    assert.equal(detail.assignments.length, 1)
+    assert.ok(detail.assignments[0].events.length >= 4)
+    assert.ok(detail.events.some(event => String(event.description).includes('External technician')))
+
+    const baseEdit = { id: created.id, customerId: customer.id, deviceType: 'Laptop', brand: 'HP', model: 'Victory 15',
+      serialNumber: 'HP-001', reportedFault: 'No power', diagnosis: 'Initial: suspected motherboard short' }
+    await invoke('repairs:save', { ...baseEdit, estimatedCost: 15000, status: 'Awaiting Quotation Approval' })
+    await assert.rejects(() => invoke('repairs:save', { ...baseEdit, estimatedCost: 15000, status: 'Repairing' }), /customer approval/)
+    const quoteId = await invoke('quotes:save', { customerId: customer.id, repairId: created.id, expiresOn: '2099-01-01',
+      lines: [{ kind: 'Labour', description: 'Board repair', quantity: 1, unitPrice: 15000 }], discount: 0, estimatedDays: 4, warrantyMonths: 3 })
+    await invoke('quotes:status', { id: quoteId, status: 'Approved' })
+    const quote = await invoke('quotes:detail', { id: quoteId })
+    assert.equal(quote.revision.estimated_days, 4)
+    assert.equal(quote.revision.warranty_months, 3)
+    await invoke('repairs:save', { ...baseEdit, estimatedCost: 15000, status: 'Repairing' })
+    assert.equal((await invoke('repairs:detail', { id: created.id })).status, 'Repairing')
+
+    const serviceId = await invoke('prices:serviceSave', { code: 'LAB-BOARD', name: 'Board level repair', category: 'Hardware',
+      standardPrice: 15000, minPrice: 10000, maxPrice: 20000, durationMinutes: 120 })
+    assert.ok(serviceId)
+    await invoke('prices:serviceSave', { id: serviceId, code: 'LAB-BOARD', name: 'Board level repair', category: 'Hardware',
+      standardPrice: 16000, minPrice: 10000, maxPrice: 20000, durationMinutes: 120 })
+    assert.equal((await invoke('prices:services')).find(service => service.code === 'LAB-BOARD').standard_price_minor, 1600000)
+    assert.ok((await invoke('prices:history', {})).some(row => row.entity_type === 'Repair Service' && row.new_minor === 1600000))
+
+    const before = (await invoke('products:list', { search: '', category: '' })).find(product => product.id === 1)
+    const priceCsv = path.join(dataDir, 'prices.csv')
+    fs.writeFileSync(priceCsv, [
+      'Product ID,SKU,Product Name,Buying Price,Selling Price,Wholesale Price',
+      '1,CHG-001,USB-C charger,70,130,90',
+      '99999,,Missing product,10,10,',
+      '1,CHG-001,Duplicate row,70,140,90',
+      ',NOPE,,abc,10,'
+    ].join('\n'))
+    openPath = priceCsv
+    const preview = await invoke('prices:importPreview', { kind: 'products' })
+    assert.equal(preview.summary.ready, 1)
+    assert.ok(preview.summary.errors >= 3)
+    assert.equal(preview.rows[0].old.selling_minor, Math.round(before.selling_price * 100))
+    assert.equal(preview.rows[0].next.selling_minor, 13000)
+    assert.equal((await invoke('products:list', { search: '', category: '' })).find(product => product.id === 1).selling_price, before.selling_price)
+    const applied = await invoke('prices:importApply', { id: preview.batchId })
+    assert.equal(applied.updated, 1)
+    assert.equal((await invoke('products:list', { search: '', category: '' })).find(product => product.id === 1).selling_price, 130)
+    await assert.rejects(() => invoke('prices:importApply', { id: preview.batchId }), /already been applied/)
+    const batches = await invoke('prices:importBatches')
+    assert.ok(batches.some(batch => batch.id === preview.batchId && batch.status === 'Applied'))
+    assert.ok((await invoke('prices:history', {})).some(row => row.entity_type === 'Product' && row.field === 'selling_price' && row.new_minor === 13000))
+
+    const serviceCsv = path.join(dataDir, 'services.csv')
+    fs.writeFileSync(serviceCsv, [
+      'Service Code,Service Name,Category,Standard Price,Min Price,Max Price,Duration (Minutes),Notes',
+      'OS-INSTALL,OS Installation,Software,3500,2500,5000,60,'
+    ].join('\n'))
+    openPath = serviceCsv
+    const servicePreview = await invoke('prices:importPreview', { kind: 'services' })
+    assert.equal(servicePreview.summary.creates, 1)
+    const serviceApplied = await invoke('prices:importApply', { id: servicePreview.batchId })
+    assert.equal(serviceApplied.created, 1)
+    assert.ok((await invoke('prices:services')).some(service => service.code === 'OS-INSTALL'))
+
+    appEvents.get('before-quit')()
+    const persisted = new SQL.Database(new Uint8Array(fs.readFileSync(path.join(dataDir, 'bishop-pos.sqlite'))))
+    assert.equal(persisted.exec('PRAGMA integrity_check')[0].values[0][0], 'ok')
+    assert.ok(persisted.exec('SELECT COUNT(*) FROM repair_assignments')[0].values[0][0] >= 1)
+    assert.ok(persisted.exec('SELECT COUNT(*) FROM price_change_history')[0].values[0][0] >= 2)
+    persisted.close()
+    delete require.cache[require.resolve('../electron/main.cjs')]
+    require('../electron/main.cjs')
+    await new Promise(resolve => setImmediate(resolve))
+    await invoke('auth:login', { username: 'owner', password: 'secure-password-01' })
   })
 
   await t.test('diagnostic edits, staff permissions and timed screen lock', async () => {

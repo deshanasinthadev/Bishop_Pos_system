@@ -460,6 +460,15 @@ function registerIpc() {
           VALUES (?,?,'Initial stock',?)`).run(result.lastInsertRowid, data[9], timestamp)
       }
       if (typeof p.image === 'string') db.prepare('UPDATE products SET image=? WHERE sku=?').run(imageData(p.image), data[1])
+      if (current) {
+        const priceFields = [['buying_price', data[6]], ['selling_price', data[7]], ['wholesale_price', data[8]]]
+        for (const [field, value] of priceFields) {
+          const oldMinor = current[field] == null ? null : minor(current[field])
+          const newMinor = minor(value)
+          if (oldMinor !== newMinor) db.prepare(`INSERT INTO price_change_history(entity_type,entity_id,entity_label,field,old_minor,new_minor,user_id,details,created_at)
+            VALUES ('Product',?,?,?,?,?,?,?,?)`).run(number(p.id, 'product id', 1), data[0], field, oldMinor, newMinor, activeUser.id, 'Product edit', now())
+        }
+      }
       audit(p.id ? 'Product updated' : 'Product created', `${data[0]} (${data[1]})`)
     })
     transaction()
@@ -584,7 +593,7 @@ function registerIpc() {
     rows(`SELECT * FROM stock_movements WHERE product_id=? ORDER BY id DESC LIMIT 100`, number(productId, 'product id', 1)))
   register('audit:list', ['owner'], () => rows(`SELECT a.*,u.name user FROM activity_log a LEFT JOIN users u ON u.id=a.user_id
     ORDER BY a.id DESC LIMIT 200`))
-  registerExtensions({ register, auth, getDb: () => db, getUser: () => activeUser, app, dialog, shell, audit, now, text, number, rows, one, availableStock, reservedStock, canManage, imageData, createSale })
+  registerExtensions({ register, auth, getDb: () => db, getUser: () => activeUser, app, dialog, shell, safeStorage, audit, now, text, number, rows, one, availableStock, reservedStock, canManage, imageData, createSale })
 }
 
 function rendererUrl() {

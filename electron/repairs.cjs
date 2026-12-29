@@ -11,8 +11,9 @@ const qualityTests = {
 }
 
 function registerRepairs(api) {
-  const { register, run, one, rows, tx, audit, now, text, required, minor, integer, localDay, checkedDate, warrantyExpiry,
-    DEFAULT_WARRANTY_TERMS, reference, availableStock, movement, imageData, canManage, getUser, service } = api
+  const { register, run, one, rows, tx, audit, now, text, required, minor, integer, localDay, checkedDate, warrantyExpiry, phoneInternational,
+    PHOTO_CATEGORIES, ASSIGNMENT_STATUSES, REPAIR_PRIORITIES,
+    DEFAULT_WARRANTY_TERMS, reference, availableStock, movement, imageData, canManage, getUser, manage, safeStorage, service } = api
   const findRepair = id => {
     const job = one('SELECT * FROM repairs WHERE id=?', integer(id, 'repair ID'))
     if (!job) throw new Error('Repair job not found')
@@ -24,20 +25,66 @@ function registerRepairs(api) {
     'INSERT INTO repair_events(repair_id,status,description,user_id,created_at) VALUES (?,?,?,?,?)',
     id, status, description, getUser().id, now())
   const getChecklist = device => [...qualityBase, ...(qualityTests[device] || ['Physical condition checked'])]
+  const safeRepair = job => {
+    if (!job) return job
+    const { device_password_enc: encrypted, ...rest } = job
+    return { ...rest, has_device_password: Boolean(encrypted) }
+  }
+  const flagValue = (value, current = 0) => {
+    if (value === undefined || value === null || value === '') return Number(current || 0)
+    return value === true || value === 1 || value === '1' || value === 'on' || value === 'Yes' || value === 'yes' ? 1 : 0
+  }
+  const encryptDevicePassword = value => {
+    const password = String(value || '')
+    if (!password) return ''
+    if (!safeStorage?.isEncryptionAvailable?.()) throw new Error('Encrypted device password storage is unavailable on this device')
+    return 'safe:' + safeStorage.encryptString(password).toString('base64')
+  }
+  const decryptDevicePassword = value => {
+    if (!value) return ''
+    if (!String(value).startsWith('safe:')) return ''
+    if (!safeStorage?.isEncryptionAvailable?.()) throw new Error('Encrypted device password storage is unavailable on this device')
+    return safeStorage.decryptString(Buffer.from(String(value).slice(5), 'base64'))
+  }
+  const photoCategory = (value, fallback = 'Received Condition') => {
+    const category = text(value || fallback, 'photo category', 80)
+    if (!PHOTO_CATEGORIES.includes(category)) throw new Error('Select a valid photo category')
+    return category
+  }
+  const normalizePhoto = photo => {
+    if (typeof photo === 'string') return { image: photo, category: 'Received Condition', description: '' }
+    if (!photo || typeof photo !== 'object') throw new Error('Invalid repair photo')
+    return { image: photo.image, category: photoCategory(photo.category), description: text(photo.description || '', 'photo description', 250) }
+  }
+  const addAssignmentEvent = (assignmentId, status, details = '') => run(
+    'INSERT INTO repair_assignment_events(assignment_id,status,details,user_id,created_at) VALUES (?,?,?,?,?)',
+    assignmentId, status, text(details || status, 'assignment details', 1000), getUser().id, now())
+  function assignmentDetail(id) {
+    const assignment = one(`SELECT a.*,r.job_no,r.device_type,r.brand,r.model,r.serial_number,r.reported_fault,r.status repair_status
+      FROM repair_assignments a JOIN repairs r ON r.id=a.repair_id WHERE a.id=?`, integer(id, 'assignment ID'))
+    if (!assignment) throw new Error('Technician assignment not found')
+    return { ...assignment, agreed_cost: (assignment.agreed_cost_minor || 0)/100,
+      final_cost: assignment.final_cost_minor == null ? null : assignment.final_cost_minor/100,
+      events: rows('SELECT e.*,u.name user FROM repair_assignment_events e LEFT JOIN users u ON u.id=e.user_id WHERE e.assignment_id=? ORDER BY e.id', assignment.id) }
+  }
 
   function repairList(search = '') {
     const needle = '%' + text(search, 'search', 100) + '%'
-    return rows(`SELECT r.*,c.name customer,c.phone,c.email,
+    return rows(`SELECT r.*,c.name customer,c.phone,c.whatsapp_number,c.email,
       COALESCE((SELECT SUM(CASE WHEN kind='Refund' THEN -amount_minor ELSE amount_minor END)
-        FROM repair_payments WHERE repair_id=r.id),0)/100.0 paid
+        FROM repair_payments WHERE repair_id=r.id),0)/100.0 paid,
+      (SELECT COUNT(*) FROM repair_photos WHERE repair_id=r.id) photo_count,
+      (SELECT status FROM repair_assignments WHERE repair_id=r.id ORDER BY id DESC LIMIT 1) assignment_status
       FROM repairs r LEFT JOIN customers c ON c.id=r.customer_id
-      WHERE r.job_no LIKE ? OR r.serial_number LIKE ? OR c.phone LIKE ? OR c.name LIKE ? OR r.device_type LIKE ? OR r.status LIKE ?
-      ORDER BY r.id DESC LIMIT 500`, needle, needle, needle, needle, needle, needle)
+      WHERE r.job_no LIKE ? OR r.serial_number LIKE ? OR c.phone LIKE ? OR c.whatsapp_number LIKE ? OR c.name LIKE ?
+        OR r.device_type LIKE ? OR r.brand LIKE ? OR r.model LIKE ? OR r.status LIKE ? OR r.technician LIKE ?
+        OR r.repair_category LIKE ? OR r.priority LIKE ? OR r.reported_fault LIKE ? OR r.reported_issues LIKE ?
+      ORDER BY r.id DESC LIMIT 500`, ...Array(13).fill(needle)).map(safeRepair)
   }
   register('repairs:list', service, ({ search }) => repairList(search))
   register('repairs:detail', service, ({ id }) => {
     const job = findRepair(id)
-    const customer = job.customer_id ? one('SELECT id,name,phone,email FROM customers WHERE id=?', job.customer_id) : null
+    const customer = job.customer_id ? one('SELECT id,name,phone,whatsapp_number,address,email FROM customers WHERE id=?', job.customer_id) : null
     const parts = rows(`SELECT rp.id,rp.state,rp.product_id,rp.quantity,p.name,
       ${canManage() ? 'rp.cost_minor' : 'NULL'} cost_minor FROM repair_parts rp JOIN products p ON p.id=rp.product_id
       WHERE rp.repair_id=? ORDER BY rp.id DESC`, job.id)
@@ -46,9 +93,11 @@ function registerRepairs(api) {
       .map(entry => ({ ...entry, results: JSON.parse(entry.results) }))
     const events = rows(`SELECT e.*,u.name technician FROM repair_events e LEFT JOIN users u ON u.id=e.user_id
       WHERE e.repair_id=? ORDER BY e.id`, job.id)
-    return { ...job, customer: customer?.name ?? null, phone: customer?.phone ?? null, paid: paid(job.id)/100, parts, checklist, quality, events,
+    return { ...safeRepair(job), customer: customer?.name ?? null, phone: customer?.phone ?? null,
+      whatsapp_number: customer?.whatsapp_number ?? null, address: customer?.address ?? null, paid: paid(job.id)/100, parts, checklist, quality, events,
       payments: rows('SELECT * FROM repair_payments WHERE repair_id=? ORDER BY id DESC', job.id),
       photos: rows('SELECT * FROM repair_photos WHERE repair_id=? ORDER BY id', job.id),
+      assignments: rows('SELECT * FROM repair_assignments WHERE repair_id=? ORDER BY id DESC', job.id).map(assignment => assignmentDetail(assignment.id)),
       warranties: rows('SELECT * FROM warranties WHERE repair_id=? ORDER BY id', job.id) }
   })
 
@@ -84,24 +133,38 @@ function registerRepairs(api) {
       throw new Error('Collect the remaining balance or have a manager authorize customer credit')
     }
     if (cancelled && totalPaid) throw new Error('Refund existing payments before closing this repair')
+    if (current?.status === 'Awaiting Quotation Approval' &&
+      ['Waiting for Spare Parts', 'Repairing', 'Quality Checking', 'Repair Completed'].includes(status) &&
+      !one("SELECT id FROM quotations WHERE repair_id=? AND status='Approved'", current.id)) {
+      throw new Error('Record customer approval of the repair quotation before starting chargeable work')
+    }
+    const priority = p.priority ?? current?.priority ?? 'Normal'
+    if (!REPAIR_PRIORITIES.includes(priority)) throw new Error('Select a valid repair priority')
+    const devicePassword = p.clearDevicePassword ? '' :
+      (typeof p.devicePassword === 'string' && p.devicePassword ? encryptDevicePassword(p.devicePassword) : current?.device_password_enc || '')
     const customerId = p.customerId ? integer(p.customerId, 'customer ID') : null
     const values = [customerId, device, text(p.brand || '', 'brand', 80), text(p.model || '', 'model', 80),
       text(p.serialNumber || '', 'serial number', 100), required(p.reportedFault, 'reported fault', 1000),
       text(p.diagnosis || '', 'diagnosis', 2000), status, estimate/100, finalCost/100, text(p.technician || '', 'technician', 100),
       p.expectedDate ? checkedDate(p.expectedDate, 'target date') : '', text(p.notes || '', 'notes', 2000),
       text(p.physicalCondition ?? current?.physical_condition ?? '', 'physical condition', 1000),
-      text(p.accessories ?? current?.accessories ?? '', 'accessories', 500), labour, warranty, now()]
+      text(p.accessories ?? current?.accessories ?? '', 'accessories', 500), labour, warranty, now(),
+      text(p.reportedIssues ?? current?.reported_issues ?? '', 'reported issues', 2000),
+      flagValue(p.physicalDamage, current?.physical_damage), flagValue(p.liquidDamage, current?.liquid_damage),
+      text(p.repairCategory ?? current?.repair_category ?? '', 'repair category', 100), priority, devicePassword]
     const jobNo = current?.job_no || reference(one("SELECT value FROM settings WHERE key='repairPrefix'").value)
     let id = current?.id
     if (current) {
       run(`UPDATE repairs SET customer_id=?,device_type=?,brand=?,model=?,serial_number=?,reported_fault=?,diagnosis=?,status=?,
-        estimated_cost=?,final_cost=?,technician=?,expected_date=?,notes=?,physical_condition=?,accessories=?,labour_minor=?,warranty_months=?,updated_at=?
+        estimated_cost=?,final_cost=?,technician=?,expected_date=?,notes=?,physical_condition=?,accessories=?,labour_minor=?,warranty_months=?,updated_at=?,
+        reported_issues=?,physical_damage=?,liquid_damage=?,repair_category=?,priority=?,device_password_enc=?
         WHERE id=?`, ...values, id)
       if (current.device_type !== device || current.reported_fault !== values[5] || current.diagnosis !== values[6]) invalidateQuality(current)
     } else {
       id = run(`INSERT INTO repairs(job_no,customer_id,device_type,brand,model,serial_number,reported_fault,diagnosis,status,
-        estimated_cost,final_cost,technician,expected_date,notes,physical_condition,accessories,labour_minor,warranty_months,updated_at,created_at)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, jobNo, ...values, now()).lastInsertRowid
+        estimated_cost,final_cost,technician,expected_date,notes,physical_condition,accessories,labour_minor,warranty_months,updated_at,
+        reported_issues,physical_damage,liquid_damage,repair_category,priority,device_password_enc,created_at)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, jobNo, ...values, now()).lastInsertRowid
       if (initiallyPaid) {
         run("INSERT INTO repair_payments(repair_id,amount_minor,method,kind,created_at) VALUES (?,?,?,'Advance',?)",
           id, initiallyPaid, api.paymentMethod(p.advanceMethod || 'Cash'), now())
@@ -132,8 +195,12 @@ function registerRepairs(api) {
     }
     if (Array.isArray(p.photos)) {
       const count = one('SELECT COUNT(*) count FROM repair_photos WHERE repair_id=?', id).count
-      if (p.photos.length + count > 8) throw new Error('Each repair supports up to eight photos')
-      for (const photo of p.photos) run('INSERT INTO repair_photos(repair_id,image,created_at) VALUES (?,?,?)', id, imageData(photo), now())
+      if (p.photos.length + count > 30) throw new Error('Each repair supports up to thirty categorized photos')
+      for (const photo of p.photos) {
+        const normalized = normalizePhoto(photo)
+        run('INSERT INTO repair_photos(repair_id,image,category,description,created_at,updated_at) VALUES (?,?,?,?,?,?)',
+          id, imageData(normalized.image), normalized.category, normalized.description, now(), now())
+      }
     }
     addEvent(id, status, current?.status === status ? 'Job details updated' : current ? 'Status changed' : 'Device received')
     audit(current ? 'Repair updated' : 'Repair received', jobNo + ' · ' + status)
@@ -211,7 +278,115 @@ function registerRepairs(api) {
     return result.lastInsertRowid
   }))
 
-  return { findRepair, repairList, saveRepair, repairPaid: paid, addRepairEvent: addEvent }
+  register('repairs:photoAdd', service, ({ repairId, photos }) => tx(() => {
+    const job = findRepair(repairId)
+    if (!Array.isArray(photos) || !photos.length) throw new Error('Select at least one photo')
+    const count = one('SELECT COUNT(*) count FROM repair_photos WHERE repair_id=?', job.id).count
+    if (count + photos.length > 30) throw new Error('Each repair supports up to thirty categorized photos')
+    for (const photo of photos) {
+      const normalized = normalizePhoto(photo)
+      run('INSERT INTO repair_photos(repair_id,image,category,description,created_at,updated_at) VALUES (?,?,?,?,?,?)',
+        job.id, imageData(normalized.image), normalized.category, normalized.description, now(), now())
+    }
+    addEvent(job.id, job.status, 'Repair photos added')
+    audit('Repair photos added', job.job_no)
+    return true
+  }))
+  register('repairs:photoUpdate', service, ({ id, image, category, description }) => tx(() => {
+    const photo = one('SELECT * FROM repair_photos WHERE id=?', integer(id, 'photo ID'))
+    if (!photo) throw new Error('Repair photo not found')
+    run('UPDATE repair_photos SET image=?,category=?,description=?,updated_at=? WHERE id=?',
+      image ? imageData(image) : photo.image, category ? photoCategory(category) : photo.category,
+      description !== undefined ? text(description, 'photo description', 250) : photo.description, now(), photo.id)
+    addEvent(photo.repair_id, findRepair(photo.repair_id).status, 'Repair photo updated')
+    return true
+  }))
+  register('repairs:photoDelete', service, ({ id }) => tx(() => {
+    const photo = one('SELECT * FROM repair_photos WHERE id=?', integer(id, 'photo ID'))
+    if (!photo) throw new Error('Repair photo not found')
+    const job = findRepair(photo.repair_id)
+    run('DELETE FROM repair_photos WHERE id=?', photo.id)
+    addEvent(job.id, job.status, 'Repair photo removed')
+    audit('Repair photo deleted', job.job_no + ' · ' + (photo.category || 'Photo'))
+    return true
+  }))
+  register('repairs:devicePassword', manage, ({ id }) => {
+    const job = findRepair(id)
+    try { return decryptDevicePassword(job.device_password_enc) } catch { return '' }
+  })
+
+  register('repairs:assignmentSave', service, p => tx(() => {
+    const job = findRepair(p.repairId)
+    if (terminal.includes(job.status)) throw new Error('This repair job is closed')
+    const timestamp = now()
+    const fields = {
+      technician_name: required(p.technicianName, 'technician name', 120),
+      center_name: text(p.centerName || '', 'repair center', 150),
+      phone: text(p.phone || '', 'technician phone', 40),
+      whatsapp_number: text(p.whatsappNumber || p.phone || '', 'technician WhatsApp', 40),
+      description: text(p.description || '', 'assignment description', 2000),
+      expected_date: p.expectedDate ? checkedDate(p.expectedDate, 'expected date') : '',
+      agreed_cost_minor: minor(p.agreedCost || 0, 'agreed technician cost'),
+      include_customer_contact: flagValue(p.includeCustomerContact),
+      diagnosis: text(p.diagnosis || '', 'external diagnosis', 2000),
+      quotation_notes: text(p.quotationNotes || '', 'external quotation', 2000),
+      required_parts: text(p.requiredParts || '', 'required parts', 1000),
+      repair_notes: text(p.repairNotes || '', 'external repair notes', 2000),
+      completed_work: text(p.completedWork || '', 'completed work', 2000),
+      final_cost_minor: p.finalCost === undefined || p.finalCost === null || p.finalCost === '' ? null : minor(p.finalCost, 'external final cost')
+    }
+    let assignmentId = p.id ? integer(p.id, 'assignment ID') : null
+    const existing = assignmentId ? one('SELECT * FROM repair_assignments WHERE id=? AND repair_id=?', assignmentId, job.id) : null
+    if (p.id && !existing) throw new Error('Technician assignment not found')
+    if (existing) {
+      run(`UPDATE repair_assignments SET technician_name=?,center_name=?,phone=?,whatsapp_number=?,description=?,expected_date=?,
+        agreed_cost_minor=?,include_customer_contact=?,diagnosis=?,quotation_notes=?,required_parts=?,repair_notes=?,completed_work=?,
+        final_cost_minor=?,updated_at=? WHERE id=?`,
+        fields.technician_name, fields.center_name, fields.phone, fields.whatsapp_number, fields.description, fields.expected_date,
+        fields.agreed_cost_minor, fields.include_customer_contact, fields.diagnosis, fields.quotation_notes, fields.required_parts,
+        fields.repair_notes, fields.completed_work, fields.final_cost_minor, timestamp, existing.id)
+    } else {
+      assignmentId = run(`INSERT INTO repair_assignments(repair_id,technician_name,center_name,phone,whatsapp_number,status,description,
+        expected_date,agreed_cost_minor,include_customer_contact,diagnosis,quotation_notes,required_parts,repair_notes,completed_work,
+        final_cost_minor,assigned_by,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+        job.id, fields.technician_name, fields.center_name, fields.phone, fields.whatsapp_number, 'Assigned', fields.description,
+        fields.expected_date, fields.agreed_cost_minor, fields.include_customer_contact, fields.diagnosis, fields.quotation_notes,
+        fields.required_parts, fields.repair_notes, fields.completed_work, fields.final_cost_minor, getUser().id, timestamp, timestamp).lastInsertRowid
+      addAssignmentEvent(assignmentId, 'Assigned', 'Job assigned to ' + fields.technician_name)
+    }
+    addEvent(job.id, job.status, 'External technician assignment ' + (existing ? 'updated' : 'created') + ' · ' + fields.technician_name)
+    audit(existing ? 'Technician assignment updated' : 'Technician assignment created', job.job_no + ' · ' + fields.technician_name)
+    return assignmentDetail(assignmentId)
+  }))
+  register('repairs:assignmentDetail', service, ({ id }) => assignmentDetail(id))
+  register('repairs:assignmentStatus', service, p => tx(() => {
+    const assignment = one('SELECT * FROM repair_assignments WHERE id=?', integer(p.id, 'assignment ID'))
+    if (!assignment) throw new Error('Technician assignment not found')
+    const status = p.status
+    if (!ASSIGNMENT_STATUSES.includes(status)) throw new Error('Select a valid assignment status')
+    const stamp = status === 'Sent to Technician' ? { sent_at: now() } : status === 'Accepted' ? { accepted_at: now() } :
+      status === 'Completed' ? { completed_at: now() } : {}
+    const merged = {
+      diagnosis: p.diagnosis !== undefined ? text(p.diagnosis, 'external diagnosis', 2000) : assignment.diagnosis,
+      quotation_notes: p.quotationNotes !== undefined ? text(p.quotationNotes, 'external quotation', 2000) : assignment.quotation_notes,
+      required_parts: p.requiredParts !== undefined ? text(p.requiredParts, 'required parts', 1000) : assignment.required_parts,
+      repair_notes: p.repairNotes !== undefined ? text(p.repairNotes, 'external repair notes', 2000) : assignment.repair_notes,
+      completed_work: p.completedWork !== undefined ? text(p.completedWork, 'completed work', 2000) : assignment.completed_work,
+      final_cost_minor: p.finalCost === undefined || p.finalCost === null || p.finalCost === '' ? assignment.final_cost_minor : minor(p.finalCost, 'external final cost')
+    }
+    run(`UPDATE repair_assignments SET status=?,diagnosis=?,quotation_notes=?,required_parts=?,repair_notes=?,completed_work=?,
+      final_cost_minor=?,sent_at=COALESCE(?,sent_at),accepted_at=COALESCE(?,accepted_at),completed_at=COALESCE(?,completed_at),updated_at=?
+      WHERE id=?`, status, merged.diagnosis, merged.quotation_notes, merged.required_parts, merged.repair_notes, merged.completed_work,
+      merged.final_cost_minor, stamp.sent_at || null, stamp.accepted_at || null, stamp.completed_at || null, now(), assignment.id)
+    addAssignmentEvent(assignment.id, status, p.details || status)
+    const job = findRepair(assignment.repair_id)
+    addEvent(job.id, job.status, 'External technician · ' + status)
+    audit('Technician assignment status', job.job_no + ' · ' + status)
+    return assignmentDetail(assignment.id)
+  }))
+
+  return { findRepair, repairList, saveRepair, repairPaid: paid, addRepairEvent: addEvent,
+    decryptDevicePassword: value => { try { return decryptDevicePassword(value) } catch { return '' } } }
 }
 
 module.exports = { registerRepairs }

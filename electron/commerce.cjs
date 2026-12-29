@@ -35,7 +35,7 @@ function registerCommerce(api) {
     (SELECT id FROM quote_revisions WHERE quote_id=q.id ORDER BY revision DESC LIMIT 1)
     ORDER BY q.id DESC LIMIT 500`).map(quote => ({ ...quote, status: currentStatus(quote) })))
   register('quotes:detail', staff, ({ id }) => quoteDetail(id))
-  register('quotes:save', staff, ({ id, customerId, repairId, expiresOn, lines, discount, notes }) => tx(() => {
+  register('quotes:save', staff, ({ id, customerId, repairId, expiresOn, lines, discount, notes, estimatedDays, warrantyMonths }) => tx(() => {
     const existing = id ? quoteDetail(id) : null
     if (existing?.status === 'Converted') throw new Error('A converted quotation cannot be edited')
     if (!Array.isArray(lines) || !lines.length || lines.length > 100) throw new Error('Add at least one quotation line')
@@ -62,9 +62,11 @@ function registerCommerce(api) {
     else quoteId = run(`INSERT INTO quotations(quote_no,customer_id,repair_id,status,expires_on,created_at,updated_at)
       VALUES (?,?,?,'Draft',?,?,?)`, quoteNo, customer, repair?.id ?? null, expiry, now(), now()).lastInsertRowid
     quoteStatus(quoteId, 'Draft')
-    run('INSERT INTO quote_revisions(quote_id,revision,lines,discount_minor,total_minor,notes,created_at,customer_name,expires_on) VALUES (?,?,?,?,?,?,?,?,?)',
+    run('INSERT INTO quote_revisions(quote_id,revision,lines,discount_minor,total_minor,notes,created_at,customer_name,expires_on,estimated_days,warranty_months) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
       quoteId, (existing?.revision.revision ?? 0) + 1, JSON.stringify(prepared), reduction, subtotal - reduction,
-      text(notes || '', 'notes', 1000), now(), one('SELECT name FROM customers WHERE id=?', customer).name, expiry)
+      text(notes || '', 'notes', 1000), now(), one('SELECT name FROM customers WHERE id=?', customer).name, expiry,
+      integer(estimatedDays ?? existing?.revision.estimated_days ?? 0, 'estimated days', 0, 3650),
+      integer(warrantyMonths ?? existing?.revision.warranty_months ?? 0, 'repair warranty months', 0, 120))
     audit(existing ? 'Quotation revised' : 'Quotation created', quoteNo)
     return quoteId
   }))

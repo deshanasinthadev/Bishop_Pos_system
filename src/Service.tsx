@@ -1,16 +1,43 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Columns3, Copy, List, MessageCircle, Plus, Search, Wrench } from 'lucide-react'
-import { repairStatuses, methods } from './repair-options'
-import type { Product, Repair, RepairDetail, Role, Row } from './types'
+import { Camera, Columns3, Copy, List, MessageCircle, Plus, RefreshCw, Search, Send, Trash2, Wrench } from 'lucide-react'
+import { assignmentStatuses, methods, photoCategories, priorities, repairStatuses } from './repair-options'
+import type { AssignmentRecord, Product, Repair, RepairDetail, Role, Row } from './types'
 import { Badge, Empty, Field, Heading, InlineError, Modal, Output, Save, Select, Skeleton, Table, TextArea } from './ui'
-import { dateOnly, dateTime, formValues, manager, messageOf, money, str, useWork } from './ui-helpers'
+import { dateOnly, dateTime, formValues, manager, messageOf, money, readPhoto, str, today, useWork } from './ui-helpers'
+
+const statusBuckets = [
+  { label: 'Total Jobs', value: '', match: (_job: Repair) => true },
+  { label: 'New', value: 'Received', match: (job: Repair) => job.status === 'Received' },
+  { label: 'Waiting Diagnosis', value: 'Diagnosing', match: (job: Repair) => job.status === 'Diagnosing' },
+  { label: 'Waiting Approval', value: 'Awaiting Quotation Approval', match: (job: Repair) => job.status === 'Awaiting Quotation Approval' },
+  { label: 'Repairing', value: '__repairing', match: (job: Repair) => ['Repairing', 'Waiting for Spare Parts'].includes(job.status) },
+  { label: 'Quality Checking', value: 'Quality Checking', match: (job: Repair) => job.status === 'Quality Checking' },
+  { label: 'Ready for Collection', value: 'Ready for Collection', match: (job: Repair) => job.status === 'Ready for Collection' },
+  { label: 'Completed', value: '__completed', match: (job: Repair) => ['Repair Completed', 'Delivered'].includes(job.status) }
+]
 
 export function RepairBoard({ repairs, search, onSearch, onAdd, onOpen, quality = false }: {
   repairs: Repair[]; search: string; onSearch: (value: string) => void; onAdd: () => void; onOpen: (id: number) => void; quality?: boolean
 }) {
   const [view, setView] = useState<'List' | 'Board'>('List')
   const [status, setStatus] = useState('')
-  const matching = repairs.filter(job => (!quality || ['Repairing','Quality Checking','Repair Completed','Ready for Collection'].includes(job.status)) && (!status || job.status === status))
+  const [technician, setTechnician] = useState('')
+  const [priority, setPriority] = useState('')
+  const [from, setFrom] = useState('')
+  const [to, setTo] = useState(today())
+  const bucketFor = (value: string) => statusBuckets.find(bucket => bucket.value === value)
+  const matching = repairs.filter(job => {
+    if (quality && !['Repairing','Quality Checking','Repair Completed','Ready for Collection'].includes(job.status)) return false
+    const bucket = bucketFor(status)
+    if (bucket ? !bucket.match(job) : status && job.status !== status) return false
+    if (technician && job.technician !== technician) return false
+    if (priority && (job.priority || 'Normal') !== priority) return false
+    const created = String(job.created_at || '').slice(0, 10)
+    if (from && created < from) return false
+    if (to && created > to) return false
+    return true
+  })
+  const technicians = [...new Set(repairs.map(job => job.technician).filter(Boolean))]
   const groups = [
     { title: 'Intake & approval', statuses: repairStatuses.slice(0, 3) },
     { title: 'Parts & repair', statuses: repairStatuses.slice(3, 5) },
@@ -20,9 +47,17 @@ export function RepairBoard({ repairs, search, onSearch, onAdd, onOpen, quality 
   return <>
     <Heading title={quality ? 'Quality Control' : 'Repair Jobs'} description={quality ? 'Review device-specific tests and approve repairs for collection.' : 'Track devices from intake through collection and warranty.'}
       action={!quality && <button className="button primary" onClick={onAdd}><Plus size={17} /> New repair</button>} />
+    {!quality && <div className="repair-stats" aria-label="Repair job counts">{statusBuckets.map(bucket =>
+      <button key={bucket.label} className={status === bucket.value ? 'repair-stat active' : 'repair-stat'} aria-pressed={status === bucket.value}
+        onClick={() => setStatus(status === bucket.value ? '' : bucket.value)}>
+        <strong>{repairs.filter(bucket.match).length}</strong><span>{bucket.label}</span></button>)}</div>}
     <div className="page-tools">
-      <label className="search-box"><Search size={17} /><input aria-label="Find a repair" placeholder="Job ID, customer or serial number" value={search} onChange={event => onSearch(event.target.value)} /></label>
-      {!quality && <Select label="Status" name="filter" options={[{ value: '', label: 'All statuses' }, ...repairStatuses]} value={status} onChange={setStatus} />}
+      <label className="search-box"><Search size={17} /><input aria-label="Find a repair" placeholder="Job ID, customer, device or serial number" value={search} onChange={event => onSearch(event.target.value)} /></label>
+      {!quality && <Select label="Status" name="filter" options={[{ value: '', label: 'All statuses' }, ...repairStatuses]} value={status.startsWith('__') ? '' : status} onChange={setStatus} />}
+      {!quality && technicians.length > 0 && <Select label="Technician" name="technicianFilter" options={[{ value: '', label: 'All technicians' }, ...technicians]} value={technician} onChange={setTechnician} />}
+      {!quality && <Select label="Priority" name="priorityFilter" options={[{ value: '', label: 'All priorities' }, ...priorities]} value={priority} onChange={setPriority} />}
+      {!quality && <label className="field"><span>From</span><input type="date" value={from} onChange={event => setFrom(event.target.value)} /></label>}
+      {!quality && <label className="field"><span>To</span><input type="date" value={to} onChange={event => setTo(event.target.value)} /></label>}
       {!quality && <div className="segmented" aria-label="Repair layout">{(['List','Board'] as const).map(mode => <button aria-pressed={view === mode} key={mode} onClick={() => setView(mode)}>{mode === 'List' ? <List size={16} /> : <Columns3 size={16} />}{mode}</button>)}</div>}
     </div>
     {view === 'Board' && !quality ? <div className="kanban">
@@ -30,7 +65,7 @@ export function RepairBoard({ repairs, search, onSearch, onAdd, onOpen, quality 
         const jobs = matching.filter(job => group.statuses.includes(job.status))
         return <section key={group.title} className="kanban-column"><h2>{group.title} <span>{jobs.length}</span></h2>
           {jobs.map(job => <button className="kanban-card" key={job.id} onClick={() => onOpen(job.id)}>
-            <small>{job.job_no}</small><strong>{[job.brand,job.model].filter(Boolean).join(' ') || job.device_type}</strong>
+            <small>{job.job_no}{job.priority && job.priority !== 'Normal' ? ' · ' + job.priority : ''}</small><strong>{[job.brand,job.model].filter(Boolean).join(' ') || job.device_type}</strong>
             <span>{job.customer || 'Walk-in'} · {job.device_type}</span><Badge status={job.status} />
           </button>)}
           {!jobs.length && <p className="muted">No jobs in this stage</p>}
@@ -49,7 +84,8 @@ export function RepairBoard({ repairs, search, onSearch, onAdd, onOpen, quality 
   </>
 }
 
-const messages = ['Repair received','Quotation approval','Repair progress','Repair completed','Ready for collection','Outstanding payment','Warranty information']
+const whatsappTemplates = ['Job Received','Diagnosis Update','Quotation Ready','Approval Request','Ready for Collection','Repair Completed','Status Update']
+const photoGroups = ['Received Condition','Device Front','Device Back','Screen Condition','Damage','Serial Number','Internal Components','Diagnosis','Repair Process','Before Repair','After Repair','Final Testing','Other']
 
 export function RepairWorkspace({ id, role, startTab, onClose, onEdit, onChanged, onQuote }: {
   id: number; role: Role; startTab?: string; onClose: () => void; onEdit: (job: Repair) => void; onChanged: () => void; onQuote: (job: Repair) => void
@@ -57,9 +93,15 @@ export function RepairWorkspace({ id, role, startTab, onClose, onEdit, onChanged
   const [job, setJob] = useState<RepairDetail>()
   const [products, setProducts] = useState<Product[]>([])
   const [tab, setTab] = useState(startTab || 'Overview')
-  const [messageKind, setMessageKind] = useState(messages[0])
+  const [messageKind, setMessageKind] = useState(whatsappTemplates[0])
+  const [customMessage, setCustomMessage] = useState('')
   const [copied, setCopied] = useState(false)
   const [loadError, setLoadError] = useState('')
+  const [selectedPhotos, setSelectedPhotos] = useState<number[]>([])
+  const [revealedPassword, setRevealedPassword] = useState<string | null>(null)
+  const [shareNotice, setShareNotice] = useState('')
+  const [shareHistory, setShareHistory] = useState<Row[]>([])
+  const [newPhotoCategory, setNewPhotoCategory] = useState('Received Condition')
   const { error, busy, perform } = useWork()
   const load = useCallback(() => window.bishop.request<RepairDetail>('repairs:detail', { id }), [id])
   useEffect(() => {
@@ -76,6 +118,15 @@ export function RepairWorkspace({ id, role, startTab, onClose, onEdit, onChanged
     if (tab === 'Parts') setProducts(await window.bishop.listProducts({ search: '', category: '' }))
     onChanged()
   })
+  const photoAction = (channel: string, values: Row) => perform(async () => {
+    await window.bishop.request(channel, values)
+    setJob(await load())
+    onChanged()
+  })
+  const loadShares = useCallback(async () => {
+    try { setShareHistory(await window.bishop.request<Row[]>('repairs:shareHistory', { repairId: id })) } catch { /* history is optional context */ }
+  }, [id])
+  useEffect(() => { if (tab === 'Sharing') void loadShares() }, [tab, loadShares])
   if (!job) return <Modal title="Repair job" onClose={onClose}>{loadError ? <InlineError message={loadError} /> : <Skeleton />}</Modal>
   const closed = ['Delivered','Cancelled','Unrepairable'].includes(job.status)
   const balance = Math.max(0, (job.final_cost || job.estimated_cost) - job.paid)
@@ -85,34 +136,44 @@ export function RepairWorkspace({ id, role, startTab, onClose, onEdit, onChanged
   const stage = index < 0 || index > 8 ? -1 : index === 7 && balance > 0 ? 6 : stageMap[index]
   const device = [job.brand,job.model].filter(Boolean).join(' ') || job.device_type
   const statements: Record<string, string> = {
-    'Repair received': `we received your ${device}. We will contact you after diagnosis.`,
-    'Quotation approval': `your estimated repair cost is ${money(job.estimated_cost)}. Please reply to confirm whether you want us to proceed.`,
-    'Repair progress': `the current status of your ${device} is ${job.status.toLowerCase()}.`,
-    'Repair completed': `repairs to your ${device} are complete. We will confirm when it is ready for collection.`,
-    'Ready for collection': `your ${device} is ready for collection. The remaining balance is ${money(balance)}.`,
-    'Outstanding payment': `the outstanding balance for your ${device} repair is ${money(balance)}.`,
-    'Warranty information': job.warranties.length ? 'your repair warranty coverage is recorded through ' + dateOnly(job.warranties[0].ends_on) + '.' : 'please contact us with your job reference for warranty information.'
+    'Job Received': `Hello ${job.customer || 'Customer'}, Bishop Technologies received your ${device} for repair. Job ID: ${job.job_no}. We will update you after inspection.`,
+    'Diagnosis Update': `Hello ${job.customer || 'Customer'}, update on job ${job.job_no}: ${job.diagnosis || 'diagnosis is in progress'}.`,
+    'Quotation Ready': `Hello ${job.customer || 'Customer'}, your repair quotation for job ${job.job_no} is ready (estimated ${money(job.estimated_cost)}). Please review and approve so we can start.`,
+    'Approval Request': `Hello ${job.customer || 'Customer'}, we need your approval to proceed with repair job ${job.job_no} (estimated ${money(job.estimated_cost)}). Please reply YES to approve.`,
+    'Ready for Collection': `Good news ${job.customer || 'Customer'} — your ${device} (job ${job.job_no}) is ready for collection.${balance ? ` Balance: ${money(balance)}.` : ''}`,
+    'Repair Completed': `Hello ${job.customer || 'Customer'}, repair job ${job.job_no} for your ${device} is completed. Thank you for choosing Bishop Technologies.`,
+    'Status Update': `Hello ${job.customer || 'Customer'}, the current status of your ${device} (job ${job.job_no}) is ${job.status.toLowerCase()}.${balance ? ` Balance: ${money(balance)}.` : ''}`
   }
-  const message = `Hello ${job.customer || 'there'}, ${statements[messageKind]} Your reference is ${job.job_no}. Thank you, Bishop Technologies.`
+  const message = customMessage || statements[messageKind]
   return <Modal title={job.job_no} onClose={onClose} wide>
     <div className="detail-heading"><div><h3>{device}</h3><p>{job.customer || 'Walk-in customer'}{job.phone ? ' · ' + job.phone : ''}</p></div><Badge status={job.status} /></div>
-    <div className="segmented tabs">{['Overview','Parts','Quality','Payments','Messages','History'].map(item =>
+    <div className="segmented tabs">{['Overview','Photos','Parts','Quality','Payments','Sharing','History'].map(item =>
       <button key={item} aria-pressed={tab === item} onClick={() => setTab(item)}>{item}</button>)}</div>
     <InlineError message={error || loadError} />
     {tab === 'Overview' && <>
       {stage >= 0 && <ol className="repair-progress" aria-label="Repair lifecycle">{stages.map((name, i) =>
         <li key={name} className={i < stage ? 'done' : i === stage ? 'current' : undefined} aria-current={i === stage ? 'step' : undefined}>
           <span />{name}</li>)}</ol>}
-      <dl className="details-grid"><div><dt>Reported issue</dt><dd>{job.reported_fault}</dd></div><div><dt>Confirmed diagnosis</dt><dd>{job.diagnosis || 'Awaiting technician findings'}</dd></div>
+      <dl className="details-grid"><div><dt>Reported issue</dt><dd>{job.reported_fault}</dd></div><div><dt>Reported symptoms</dt><dd>{job.reported_issues || '—'}</dd></div>
+        <div><dt>Diagnosis</dt><dd>{job.diagnosis || 'Awaiting technician findings'}</dd></div>
+        <div><dt>Category / Priority</dt><dd>{job.repair_category || 'General'} · {job.priority || 'Normal'}</dd></div>
         <div><dt>Condition</dt><dd>{job.physical_condition || '—'}</dd></div><div><dt>Accessories</dt><dd>{job.accessories || '—'}</dd></div>
+        <div><dt>Damage</dt><dd>{[Number(job.physical_damage) ? 'Physical damage' : '', Number(job.liquid_damage) ? 'Liquid damage' : ''].filter(Boolean).join(' · ') || 'None recorded'}</dd></div>
         <div><dt>Serial number / IMEI</dt><dd>{job.serial_number || '—'}</dd></div><div><dt>Technician</dt><dd>{job.technician || 'Unassigned'}</dd></div>
+        {job.assignments?.[0] && <div><dt>External technician</dt><dd>{job.assignments[0].technician_name} · <Badge status={job.assignments[0].status} /></dd></div>}
         <div><dt>Expected completion</dt><dd>{dateOnly(job.expected_date)}</dd></div><div><dt>Labour charge</dt><dd>{money(job.labour_minor/100)}</dd></div>
         <div><dt>Estimated cost</dt><dd>{money(job.estimated_cost)}</dd></div><div><dt>Final cost</dt><dd>{money(job.final_cost)}</dd></div>
         <div><dt>Warranty</dt><dd>{job.warranties.length ? job.warranties.map(item => str(item.description) + ' through ' + dateOnly(item.ends_on)).join(' · ') : job.warranty_months ? job.warranty_months + ' months after delivery' : '—'}</dd></div>
-        <div><dt>Internal notes</dt><dd>{job.notes || '—'}</dd></div></dl>
-      {job.photos.length > 0 && <div className="photo-grid">{job.photos.map(photo => <img key={photo.id} src={photo.image} alt="Device inspection photograph" />)}</div>}
-      <div className="actions">{!closed && <><button className="button primary" onClick={() => onEdit(job)}>Edit job</button>{job.customer_id && <button className="button secondary" onClick={() => onQuote(job)}>Create quotation</button>}</>}</div>
-      <Output kind="repair" id={id} thermal />
+        <div><dt>Internal notes</dt><dd>{job.notes || '—'}</dd></div>
+        {manager(role) && <div><dt>Device password (encrypted)</dt><dd>{job.has_device_password
+          ? revealedPassword !== null ? <><code>{revealedPassword || '—'}</code> <button className="text-button" onClick={() => setRevealedPassword(null)}>Hide</button></>
+            : <button className="button secondary" onClick={() => void perform(async () => setRevealedPassword(await window.bishop.request<string>('repairs:devicePassword', { id })))}>Reveal (manager)</button>
+          : 'Not provided'}</dd></div>}</dl>
+      {job.photos.length > 0 && <div className="photo-grid">{job.photos.slice(0, 8).map(photo =>
+        <button key={photo.id} className="photo-thumb" onClick={() => setTab('Photos')} aria-label={'Open photo: ' + (photo.category || 'Device photo')}>
+          <img src={photo.image} alt={photo.category || 'Device inspection photograph'} />{photo.category && <small>{photo.category}</small>}</button>)}</div>}
+      <div className="actions">{!closed && <><button className="button primary" onClick={() => onEdit(job)}>Edit job</button>{job.customer_id && <button className="button secondary" onClick={() => onQuote(job)}>Create quotation</button>}<button className="button secondary" onClick={() => setTab('Sharing')}><Send size={15} /> Share / assign</button></>}</div>
+      <Output kind="repair" id={id} thermal extra={{ photoIds: selectedPhotos }} />
     </>}
     {tab === 'Parts' && <>
       {!closed && <form className="inline-form" onSubmit={event => { event.preventDefault(); void update('repairs:part', { ...formValues(event), action: 'Reserve' }) }}>
@@ -155,12 +216,123 @@ export function RepairWorkspace({ id, role, startTab, onClose, onEdit, onChanged
         <Output kind="repair-payment" id={Number(payment.id)} thermal /></details>)}
       {!job.payments.length && <Empty title="No payments recorded" />}
     </>}
-    {tab === 'Messages' && <div className="feature-form">
-      <Select label="Message template" name="template" value={messageKind} onChange={setMessageKind} options={messages} />
-      <textarea aria-label="Customer message" readOnly value={message} className="message-preview" />
-      <div className="actions"><button className="button secondary" onClick={() => void perform(async () => { await navigator.clipboard.writeText(message); setCopied(true) })}><Copy size={16} />{copied ? 'Copied' : 'Copy message'}</button>
-        <button className="button primary" disabled={!job.phone || busy} onClick={() => void perform(() => window.bishop.request('customers:whatsapp', { id, message }))}><MessageCircle size={15} /> Open WhatsApp</button></div>
-      <Output kind="repair" id={id} thermal />
+    {tab === 'Photos' && <div className="feature-stack">
+      <form className="panel feature-panel inline-form" onSubmit={event => {
+        event.preventDefault(); const form = event.currentTarget; const values = formValues(event)
+        void perform(async () => {
+          const files = [...(form.querySelector<HTMLInputElement>('input[type=file]')?.files || [])]
+          if (!files.length) throw new Error('Choose at least one photo')
+          const photos = await Promise.all(files.map(async file => ({ image: await readPhoto(file, 1280), category: newPhotoCategory, description: String(values.description || '') })))
+          await window.bishop.request('repairs:photoAdd', { repairId: id, photos })
+          form.reset(); setJob(await load()); onChanged()
+        })
+      }}>
+        <Select label="Photo category" name="photoCategory" value={newPhotoCategory} onChange={setNewPhotoCategory} options={photoCategories} />
+        <Field label="Description (optional)" name="description" />
+        <Field label="Photos" type="file" accept="image/jpeg,image/png,image/webp" multiple required />
+        <button className="button primary" disabled={busy}><Camera size={15} /> Add photos</button>
+      </form>
+      <div className="actions"><span className="muted">{selectedPhotos.length} selected for PDF / WhatsApp sharing</span>
+        <button className="button secondary" onClick={() => setSelectedPhotos(job.photos.map(photo => photo.id))}>Select all</button>
+        <button className="button secondary" onClick={() => setSelectedPhotos([])}>Clear selection</button></div>
+      {job.photos.length === 0 ? <Empty title="No photos yet" detail="Add received-condition photos during intake or from this gallery." /> :
+        [...photoGroups, ...[...new Set(job.photos.map(photo => photo.category || 'Other'))].filter(category => !photoGroups.includes(category))]
+          .filter(category => job.photos.some(photo => (photo.category || 'Received Condition') === category))
+          .map(category => <section key={category} className="panel feature-panel"><h2>{category}</h2>
+            <div className="photo-gallery">{job.photos.filter(photo => (photo.category || 'Received Condition') === category).map(photo =>
+              <figure key={photo.id} className="photo-card"><img src={photo.image} alt={photo.category || 'Repair photo'} />
+                <figcaption><small>{dateTime(photo.created_at)}</small></figcaption>
+                <Select label="Category" name={'cat-' + photo.id} value={photo.category || 'Received Condition'} options={photoCategories}
+                  onChange={value => void photoAction('repairs:photoUpdate', { id: photo.id, category: value })} />
+                <form className="inline-form" onSubmit={event => { event.preventDefault(); void photoAction('repairs:photoUpdate', { id: photo.id, description: String(formValues(event).description || '') }) }}>
+                  <Field label="Description" name="description" defaultValue={photo.description || ''} />
+                  <button className="button secondary" disabled={busy}>Save</button></form>
+                <label className="checkbox-field"><input type="checkbox" checked={selectedPhotos.includes(photo.id)}
+                  onChange={event => setSelectedPhotos(rows => event.target.checked ? [...rows, photo.id] : rows.filter(row => row !== photo.id))} /> Include in PDF / WhatsApp</label>
+                <div className="actions">
+                  <label className="button secondary"><RefreshCw size={14} /> Replace<input type="file" hidden accept="image/jpeg,image/png,image/webp"
+                    onChange={event => { const file = event.currentTarget.files?.[0]; if (file) void perform(async () => {
+                      await window.bishop.request('repairs:photoUpdate', { id: photo.id, image: await readPhoto(file, 1280) }); setJob(await load()); onChanged() }) }} /></label>
+                  <button className="button secondary" disabled={busy || closed} onClick={() => { if (window.confirm('Delete this repair photo permanently?')) void photoAction('repairs:photoDelete', { id: photo.id }) }}><Trash2 size={14} /> Delete</button>
+                </div></figure>)}</div></section>)}
+    </div>}
+    {tab === 'Sharing' && <div className="feature-stack">
+      <section className="panel feature-panel"><div className="detail-heading"><div><h3><MessageCircle size={17} /> Customer WhatsApp</h3>
+        <p>Generates the branded job-card PDF first, then opens WhatsApp. Attach the PDF in the chat — WhatsApp links cannot attach files automatically. Attempts are logged in the sharing history below.</p></div></div>
+        <div className="feature-form">
+          <Select label="Message template" name="template" value={messageKind} onChange={value => { setMessageKind(value); setCustomMessage('') }} options={whatsappTemplates} />
+          <textarea aria-label="Customer message" value={message} onChange={event => setCustomMessage(event.target.value)} className="message-preview" />
+          <p className="muted">{selectedPhotos.length} photo(s) selected in the Photos tab will be included in the PDF.</p>
+          <div className="actions">
+            <button className="button secondary" onClick={() => void perform(async () => { await navigator.clipboard.writeText(message); setCopied(true) })}><Copy size={16} />{copied ? 'Copied' : 'Copy message'}</button>
+            <button className="button primary" disabled={!job.phone || busy} onClick={() => void perform(async () => {
+              const result = await window.bishop.request<{ pdfPath: string }>('repairs:whatsappShare', { repairId: id, template: messageKind, customMessage: message === statements[messageKind] ? '' : message, photoIds: selectedPhotos })
+              setShareNotice('Job-card PDF saved to: ' + result.pdfPath + ' — attach it in the WhatsApp chat that just opened.')
+              await loadShares()
+            })}><MessageCircle size={15} /> Generate PDF & open WhatsApp</button>
+          </div>
+          {shareNotice && <p role="status">{shareNotice}</p>}
+        </div></section>
+      <section className="panel feature-panel"><div className="detail-heading"><div><h3><Send size={17} /> External technician assignment</h3>
+        <p>Send this job to another technician or repair center. Customer phone and address are hidden from the job card unless you tick “Customer contact may be shared”. The original Bishop POS job and history are never overwritten.</p></div></div>
+        {!closed && <form className="feature-form" data-dirty onSubmit={event => {
+          event.preventDefault(); const values = formValues(event)
+          void perform(async () => {
+            await window.bishop.request('repairs:assignmentSave', { ...values, repairId: id, includeCustomerContact: values.includeCustomerContact === 'on' })
+            setJob(await load()); onChanged()
+          })
+        }}><div className="form-grid">
+          <Field label="Technician name" name="technicianName" required />
+          <Field label="Repair center (optional)" name="centerName" />
+          <Field label="Technician phone" name="phone" type="tel" />
+          <Field label="Technician WhatsApp" name="whatsappNumber" type="tel" />
+          <Field label="Expected date" name="expectedDate" type="date" />
+          <Field label="Agreed technician cost (Rs.)" name="agreedCost" type="number" min="0" step=".01" defaultValue={0} />
+          <TextArea label="Work description for technician" name="description" />
+          <label className="checkbox-field"><input name="includeCustomerContact" type="checkbox" /> Customer contact may be shared with this technician</label>
+        </div><Save busy={busy}>Assign technician</Save></form>}
+        {!job.assignments?.length && <Empty title="No external assignments" detail="Assign a technician here or from the job intake." />}
+        {job.assignments?.map((assignment: AssignmentRecord) =>
+          <div key={assignment.id} className="assignment-card">
+            <div className="detail-heading"><div><strong>{assignment.technician_name}</strong>{assignment.center_name ? ' · ' + assignment.center_name : ''}
+              <p>{assignment.whatsapp_number || assignment.phone || 'No phone recorded'}{assignment.expected_date ? ' · Expected ' + dateOnly(assignment.expected_date) : ''} · Agreed {money(assignment.agreed_cost)}</p></div>
+              <Badge status={assignment.status} /></div>
+            <form key={assignment.id + '-' + assignment.updated_at} className="feature-form" onSubmit={event => {
+              event.preventDefault(); const values = formValues(event)
+              void perform(async () => {
+                await window.bishop.request('repairs:assignmentStatus', { ...values, id: assignment.id })
+                setJob(await load()); onChanged()
+              })
+            }}><div className="form-grid">
+              <Select label="Assignment status" name="status" defaultValue={assignment.status} options={assignmentStatuses} />
+              <Field label="Final technician cost (Rs.)" name="finalCost" type="number" min="0" step=".01" defaultValue={assignment.final_cost ?? ''} />
+              <TextArea label="External diagnosis" name="diagnosis" value={assignment.diagnosis} />
+              <TextArea label="Quotation received" name="quotationNotes" value={assignment.quotation_notes} />
+              <TextArea label="Required spare parts" name="requiredParts" value={assignment.required_parts} />
+              <TextArea label="Repair notes" name="repairNotes" value={assignment.repair_notes} />
+              <TextArea label="Completed work" name="completedWork" value={assignment.completed_work} />
+              <TextArea label="Status note" name="details" />
+            </div><Save busy={busy}>Record technician update</Save></form>
+            <div className="actions">
+              <button className="button primary" disabled={busy || !(assignment.whatsapp_number || assignment.phone)} onClick={() => void perform(async () => {
+                const result = await window.bishop.request<{ pdfPath: string; includesCustomerContact: boolean }>('repairs:assignmentShare', { assignmentId: assignment.id, photoIds: selectedPhotos })
+                setShareNotice('Assignment job card saved to: ' + result.pdfPath + (result.includesCustomerContact ? ' (customer contact included)' : ' (customer contact hidden)') + ' — attach it in the WhatsApp chat that just opened.')
+                setJob(await load()); await loadShares()
+              })}><Send size={15} /> Send job card via WhatsApp</button>
+              <Output kind="repair-assignment" id={assignment.id} extra={{ photoIds: selectedPhotos }} />
+            </div>
+            {assignment.events?.length > 0 && <details className="details-row"><summary>Assignment history ({assignment.events.length})</summary>
+              <ol className="timeline">{assignment.events.map(item => <li key={Number(item.id)}><span /><div><strong>{item.status}</strong><p>{item.details}</p>
+                <small>{dateTime(item.created_at)}{item.user ? ' · ' + item.user : ''}</small></div></li>)}</ol></details>}
+          </div>)}
+      </section>
+      <section className="panel feature-panel"><h2>Sharing history</h2>
+        <p className="muted">Records that a message/PDF was prepared and WhatsApp was opened. This does not confirm delivery.</p>
+        <Table rows={shareHistory} empty="No WhatsApp shares recorded for this job yet" columns={[
+          { label: 'Time', cell: row => dateTime(row.created_at) }, { label: 'To', cell: row => str(row.recipient_name || '—') },
+          { label: 'Template', cell: row => str(row.template) }, { label: 'Status', cell: row => <Badge status={str(row.status)} /> },
+          { label: 'PDF', cell: row => str(row.pdf_path || '—') }, { label: 'By', cell: row => str(row.user || '—') }]} />
+      </section>
     </div>}
     {tab === 'History' && <ol className="timeline">{job.events.map(event => <li key={str(event.id)}><span /><div><strong>{str(event.status)}</strong><p>{str(event.description)}{event.technician ? ' · ' + str(event.technician) : ''}</p><small>{dateTime(event.created_at)}</small></div></li>)}</ol>}
   </Modal>
@@ -203,4 +375,5 @@ export function DiagnosticsPage({ role }: { role: Role }) {
       <InlineError message={error} /><Save busy={busy}>Save rule</Save></form></Modal>}
   </>
 }
+
 
