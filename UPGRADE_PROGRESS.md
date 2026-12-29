@@ -127,3 +127,7 @@ A shop PC whose database had been written by a locally customized build (schema 
 ### Addendum — case-insensitive username login for legacy databases
 
 A shop whose database came from a locally customized build could not sign in ("Incorrect username, email or password") even with the right username: login normalizes input to lowercase, but the legacy row stored the username in its original case (e.g. `DESHANASINTHA`) and the `username` column has no NOCASE collation. The login lookup now compares `username COLLATE NOCASE` (the email column already is NOCASE). The integration subtest covers this by reopening the poisoned database with the stored username uppercased while signing in lowercase.
+
+### Addendum — owner password recovery script
+
+Shops migrating from a locally customized build may not know a password that verifies against the shipped scrypt format (and such passwords are at least 10 characters). `reset-owner-password.cjs` (repo root, deliberately excluded from the installer `files` list) is a one-time recovery tool: it locates `bishop-pos.sqlite`, backs it up next to the original, resets the owner hash to a temporary password (`Bishop12345`, or an argument), lowercases the stored username, reactivates the account, and clears login lockout counters. No other rows are touched. Verified against a fabricated legacy database (hash format, lowercase normalization, lockout clearing, backup creation, untouched products).
