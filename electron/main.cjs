@@ -341,13 +341,17 @@ function createSale(sale, quotedPrices = false) {
       }
       let subtotal = 0
       let cost = 0
+      const priceOverrides = []
       const cart = sale.items.map(item => {
         const qty = Math.floor(number(item.quantity, 'quantity', 1))
         const product = one('SELECT id,name,brand,model,COALESCE(selling_price,0) AS selling_price,COALESCE(buying_price,0) AS buying_price,COALESCE(quantity,0) AS quantity,warranty_months,warranty_days,warranty_type FROM products WHERE id=? AND archived=0', number(item.productId, 'product id', 1))
         if (!product) throw new Error('A selected product is no longer available')
         ordered.set(product.id, (ordered.get(product.id) || 0) + qty)
         if (ordered.get(product.id) > availableStock(product.id)) throw new Error(`Insufficient stock for ${product.name}`)
-        const price = minor(quotedPrices ? item.unitPrice : product.selling_price, 'unit price')
+        const price = minor(quotedPrices && item.unitPrice !== undefined && item.unitPrice !== null && item.unitPrice !== '' ? item.unitPrice : product.selling_price, 'unit price')
+        if (quotedPrices && price !== minor(product.selling_price)) {
+          priceOverrides.push(`${product.name}: Rs.${(minor(product.selling_price) / 100).toFixed(2)} -> Rs.${(price / 100).toFixed(2)}`)
+        }
         const lineDiscount = minor(item.discount || 0, 'line discount')
         if (lineDiscount > price * qty) throw new Error(`Discount exceeds line total for ${product.name}`)
         const warranty = warrantyFor(item, product, qty)
@@ -407,7 +411,7 @@ function createSale(sale, quotedPrices = false) {
           .run(saleId, payment.method, minor(payment.amount)/100, now())
       }
       if (sale.heldId) db.prepare('DELETE FROM held_sales WHERE id=? AND user_id=?').run(sale.heldId, activeUser.id)
-      audit('Sale completed', `${invoiceNo}; total ${(total/100).toFixed(2)}; cost ${(cost/100).toFixed(2)}`)
+      audit('Sale completed', `${invoiceNo}; total ${(total/100).toFixed(2)}; cost ${(cost/100).toFixed(2)}${priceOverrides.length ? '; counter prices: ' + priceOverrides.join(', ') : ''}`)
       return { id: saleId, invoiceNo, subtotal: subtotal/100, discount: discount/100, serviceCharge: serviceCharge/100, total: total/100, paid: paid/100, balance: (total-paid)/100, warrantiesCreated, warrantyCodes }
 }
 
@@ -597,7 +601,10 @@ function registerIpc() {
       AND (?='' OR date(s.created_at,'+5 hours','+30 minutes')>=date(?))
       AND (?='' OR date(s.created_at,'+5 hours','+30 minutes')<=date(?)) ORDER BY s.id DESC LIMIT 500`, term, term, term, from, from, to, to)
   })
-  register('sales:create', ['owner', 'admin', 'cashier'], sale => db.transaction(() => createSale(sale))())
+  // POS sales honour a counter-entered unit price per line (the cashier may
+  // type the agreed price at the till); omitted prices fall back to the
+  // product's selling price and every override is written to the audit log.
+  register('sales:create', ['owner', 'admin', 'cashier'], sale => db.transaction(() => createSale(sale, true))())
   register('expenses:list', ['owner', 'admin'], () => rows('SELECT * FROM expenses ORDER BY id DESC LIMIT 500'))
   register('expenses:save', ['owner', 'admin'], ({ category, description, amount, paymentMethod: method }) => {
     db.prepare('INSERT INTO expenses(category,description,amount,payment_method,created_at) VALUES (?,?,?,?,?)')

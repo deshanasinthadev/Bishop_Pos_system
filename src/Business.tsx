@@ -84,7 +84,7 @@ export function InvoiceDialog({ id, role, onClose, onChanged }: { id: number; ro
       <div className="detail-totals"><span>Total <strong>{money(sale.netTotal)}</strong></span><span>Paid <strong>{money(sale.netPaid)}</strong></span><span>Balance <strong>{money(sale.netTotal-sale.netPaid)}</strong></span></div>
       <Output kind="invoice" id={sale.id} thermal />
       <div className="invoice-file-box">
-        <div><strong>Invoice PDF file</strong><span>Saved as “invoice number – phone number.pdf” in Documents → Bishop Technologies → Invoices. Sync that folder with Google Drive and every invoice backs up automatically. Each sale also adds one row to sales-register.csv (opens in Excel).</span></div>
+        <div><strong>Invoice PDF file</strong><span>Downloads straight to your <strong>Downloads</strong> folder as “invoice number – phone number.pdf” — attach it in WhatsApp from there. A copy is also kept in Documents → Bishop Technologies → Invoices (sync that folder with Google Drive to back up automatically), with one row per sale in sales-register.csv (opens in Excel).</span></div>
         <div className="actions">
           <button className="button primary" disabled={busy} onClick={() => void perform(async () => {
             const saved = await window.bishop.request<{ pdfPath: string; registerPath: string }>('sales:saveInvoiceFile', { id: sale.id })

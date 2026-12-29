@@ -302,6 +302,22 @@ test('SQLite sale, stock, profit, role boundaries, repairs and backup', async (t
     assert.ok(Array.isArray(dashboard.expiringWarranties))
   })
 
+  await t.test('counter-entered unit price is honoured and audit-logged', async () => {
+    await invoke('products:save', { name: 'Zebra Counter Widget', sku: 'CTR-001', category: 'Mobile',
+      buyingPrice: 800, sellingPrice: 1000, quantity: 10, minQuantity: 1 })
+    const priced = (await invoke('products:list', { search: 'CTR-001' })).find(product => product.sku === 'CTR-001')
+    const sale = await invoke('sales:create', { customerId: 1, checkoutKey: 'counter-price-sale',
+      items: [{ productId: priced.id, quantity: 2, unitPrice: 750 }], payments: [{ method: 'Cash', amount: 1500 }] })
+    assert.equal(sale.total, 1500)
+    const detail = await invoke('sales:detail', { id: sale.id })
+    assert.equal(detail.items[0].unit_price, 750)
+    const failuresIgnored = await invoke('sales:create', { customerId: 1, checkoutKey: 'catalog-price-sale',
+      items: [{ productId: priced.id, quantity: 1 }], payments: [{ method: 'Cash', amount: 1000 }] })
+    assert.equal(failuresIgnored.total, 1000) // no unitPrice -> catalogue price still applies
+    const log = await invoke('audit:list')
+    assert.ok(log.some(entry => String(entry.details || '').includes('counter prices')))
+  })
+
   await t.test('admin permissions, Excel round-trip and validated restore', async () => {
     await invoke('users:create', { name: 'Shop Admin', username: 'admin', role: 'admin', password: 'admin-secure-password' })
     await invoke('auth:logout')

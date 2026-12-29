@@ -3,7 +3,7 @@ const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
 const { test } = require('node:test')
-const { invoiceFileName, appendSalesRegister, salesRegisterRow, SALES_REGISTER_HEADER } = require('../electron/documents.cjs')
+const { invoiceFileName, invoiceDownloadPath, appendSalesRegister, salesRegisterRow, SALES_REGISTER_HEADER } = require('../electron/documents.cjs')
 
 const sampleSale = {
   invoice_no: 'BTP-123-AB', phone: '077 800 4786', whatsapp_number: '', customer: 'Shan "S" Perera, Colombo',
@@ -18,6 +18,12 @@ test('invoice PDF filename carries invoice number and customer phone', () => {
   assert.equal(invoiceFileName(sampleSale), 'BTP-123-AB-0778004786.pdf')
   assert.equal(invoiceFileName({ invoice_no: 'BTP-9' }), 'BTP-9.pdf')
   assert.equal(invoiceFileName({ invoice_no: 'BTP/9 x', whatsapp_number: '+94 77 123 4567' }), 'BTP-9-x-94771234567.pdf')
+})
+
+test('invoice PDF downloads to the Downloads folder with invoice-phone name', () => {
+  const app = { getPath: name => `/fake/${name}` }
+  assert.equal(invoiceDownloadPath(app, sampleSale), '/fake/downloads/BTP-123-AB-0778004786.pdf')
+  assert.equal(invoiceDownloadPath(app, { invoice_no: 'BTP-9' }), '/fake/downloads/BTP-9.pdf')
 })
 
 test('sales register CSV row carries totals, warranty codes and serials', () => {

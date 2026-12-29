@@ -19,7 +19,7 @@ import bishopLogo from './assets/bishop-logo.png'
 
 type PageId = 'dashboard' | 'pos' | 'sales' | 'computer' | 'mobile' | 'other' | 'purchases' | 'repairs' | 'customers' | 'suppliers' | 'credits' | 'expenses' | 'reports' | 'staff' | 'settings' | 'backup' | FeaturePage
 type RecordValue = Record<string, unknown>
-type CartLine = { product: Product; quantity: number; discount: number; serialNumbers?: string[];
+type CartLine = { product: Product; quantity: number; discount: number; unitPrice?: number; serialNumbers?: string[];
   warrantyMonths?: number; warrantyDays?: number; warrantyType?: string; warrantyTerms?: string }
 type NavItem = { id: PageId; label: string; icon: typeof LayoutDashboard; roles?: Role[] }
 
@@ -285,12 +285,13 @@ function App() {
         const quantity = Math.min(product.quantity, line.quantity + 1)
         return { ...line, quantity, serialNumbers: Array.from({ length: quantity }, (_, index) => line.serialNumbers?.[index] || '') }
       })
-      return [...current, { product, quantity: 1, discount: 0, serialNumbers: [''],
+      return [...current, { product, quantity: 1, discount: 0, unitPrice: product.selling_price, serialNumbers: [''],
         warrantyMonths: product.warranty_months || 0, warrantyDays: product.warranty_days || 0, warrantyType: product.warranty_type || '' }]
     })
   }
 
-  const cartTotal = cart.reduce((total, line) => total + Math.round(line.product.selling_price*100) * line.quantity - Math.round(line.discount*100), 0)/100
+  const linePrice = (line: CartLine) => line.unitPrice ?? line.product.selling_price
+  const cartTotal = cart.reduce((total, line) => total + Math.round(linePrice(line)*100) * line.quantity - Math.round(line.discount*100), 0)/100
   const grandTotal = Math.max(0, Math.round(cartTotal*100) - Math.round(invoiceDiscount*100) + Math.round(serviceCharge*100))/100
 
   function clearCart() {
@@ -325,7 +326,7 @@ function App() {
         customerId: customerId ? Number(customerId) : null,
         checkoutKey: checkoutKey.current, heldId,
         discount: Number(invoiceDiscount), serviceCharge: Number(serviceCharge),
-        items: cart.map(line => ({ productId: line.product.id, quantity: line.quantity, discount: line.discount,
+        items: cart.map(line => ({ productId: line.product.id, quantity: line.quantity, discount: line.discount, unitPrice: linePrice(line),
           serialNumbers: (line.serialNumbers || []).map(serial => serial.trim()),
           warrantyMonths: line.warrantyMonths ?? line.product.warranty_months ?? 0,
           warrantyDays: line.warrantyDays ?? line.product.warranty_days ?? 0,
@@ -334,7 +335,7 @@ function App() {
       })
       const paidTotal = selectedPayments.reduce((sum, payment) => sum + Math.round(Number(payment.amount || 0) * 100), 0) / 100
       const saleTotal = grandTotal
-      const saleItems = cart.map(line => ({ name: line.product.name, quantity: line.quantity, unitPrice: line.product.selling_price }))
+      const saleItems = cart.map(line => ({ name: line.product.name, quantity: line.quantity, unitPrice: linePrice(line) }))
       const saleSubtotal = cartTotal; const saleDiscount = invoiceDiscount; const saleServiceCharge = serviceCharge
       clearCart()
       setInvoiceId(result.id)
@@ -437,7 +438,7 @@ function App() {
             onRegisterBarcode={code => { pendingScanCode.current = code; setDialog({ kind: 'product', item: { barcode: code, sku: code } }) }}
             onCartDisplay={state => { cartBusyRef.current = state.mode === 'checkout'; sendCustomerDisplay(state) }}
             onCustomersChanged={refresh}
-            onHold={async label => { await window.bishop.request('sales:hold', { id: heldId, label, payload: { cart: cart.map(line => ({ id: line.product.id, quantity: line.quantity, discount: line.discount,
+            onHold={async label => { await window.bishop.request('sales:hold', { id: heldId, label, payload: { cart: cart.map(line => ({ id: line.product.id, quantity: line.quantity, discount: line.discount, unitPrice: linePrice(line),
               serialNumbers: line.serialNumbers || [], warrantyMonths: line.warrantyMonths, warrantyDays: line.warrantyDays, warrantyType: line.warrantyType, warrantyTerms: line.warrantyTerms })), customerId, discount: invoiceDiscount, serviceCharge } }); clearCart(); notify('Sale held') }}
             onResume={async id => {
               if ((cart.length || serviceCharge) && !window.confirm('Replace the current sale with the held bill?')) return
@@ -562,6 +563,8 @@ function PointOfSale(props: {
   const [newCustomerName, setNewCustomerName] = useState('')
   const [profileHint, setProfileHint] = useState<CustomerProfile | null>(null)
   const [scanNotice, setScanNotice] = useState<{ code: string; message: string; unknown: boolean } | null>(null)
+  const [manualOpen, setManualOpen] = useState(false)
+  const [manualCode, setManualCode] = useState('')
   const [quickName, setQuickName] = useState('')
   const [quickSelling, setQuickSelling] = useState('')
   const [quickBuying, setQuickBuying] = useState('')
@@ -655,8 +658,8 @@ function PointOfSale(props: {
     props.addToCart(match)
     setScanNotice(null)
   }
-  const quickAddAndSell = () => {
-    const code = scanNotice?.code
+  const quickAddAndSell = (codeOverride?: string) => {
+    const code = (codeOverride ?? scanNotice?.code ?? '').trim()
     if (!code) return
     void perform(async () => {
       const name = quickName.trim()
@@ -672,6 +675,7 @@ function PointOfSale(props: {
       if (!match) throw new Error('Product saved but could not be found — search for it to add it to the sale')
       await props.onProductsChanged?.()
       props.addToCart(match)
+      setManualOpen(false); setManualCode('')
       setScanNotice({ code, message: `‘${match.name}’ saved and added to the sale.`, unknown: false })
       searchInputRef.current?.focus()
     })
@@ -728,7 +732,7 @@ function PointOfSale(props: {
     if (line.product.id !== id) return line
     let updated = { ...line, ...patch }
     if (patch.quantity) updated = { ...updated, serialNumbers: Array.from({ length: patch.quantity }, (_, index) => line.serialNumbers?.[index] || '') }
-    return { ...updated, discount: Math.min(updated.discount, updated.product.selling_price * updated.quantity) }
+    return { ...updated, discount: Math.min(updated.discount, (updated.unitPrice ?? updated.product.selling_price) * updated.quantity) }
   }))
   return <>
     <PageHeading title="Point of Sale" description="Scan or select products, then review the bill before taking payment." action={<div className="actions">
@@ -750,7 +754,7 @@ function PointOfSale(props: {
           event.preventDefault(); const form = event.currentTarget; const value = input(form, 'barcode').trim()
           form.reset()
           scanQueue.current = scanQueue.current.then(() => handleScannedCode(value)).catch(() => {})
-        }}><Barcode size={17} /><input name="barcode" aria-label="Scan barcode" placeholder="Scan barcode or enter SKU" required /><button className="text-button">Add</button></form>
+        }}><Barcode size={17} /><input name="barcode" aria-label="Scan barcode" placeholder="Scan barcode or enter SKU" required /><button className="text-button">Add</button>{props.canManageProducts && <button type="button" className="button secondary posx-new-product-btn" onClick={() => { setScanNotice(null); setManualOpen(open => !open); setManualCode(''); setQuickName(''); setQuickSelling(''); setQuickBuying('') }}>+ New product</button>}</form>
         {scanNotice && <div className="scan-alert" role="alert"><span>{scanNotice.message}</span>
           <span className="actions">
             {scanNotice.unknown && props.canManageProducts && props.onRegisterBarcode && <button className="button secondary" onClick={() => { props.onRegisterBarcode?.(scanNotice.code); setScanNotice(null) }}>Register with full details</button>}
@@ -763,6 +767,14 @@ function PointOfSale(props: {
           <button type="submit" className="button primary" disabled={busy}>Save &amp; add to sale</button>
         </form>}
         {scanNotice?.unknown && !props.canManageProducts && <div className="scan-alert" role="alert"><span>Ask a manager (owner/admin) to register this product before it can be sold.</span></div>}
+        {manualOpen && props.canManageProducts && <form className="quick-add-form" onSubmit={event => { event.preventDefault(); quickAddAndSell(manualCode) }}>
+          <span>New product — type or scan its code, name and price</span>
+          <label className="field"><span>Code / SKU</span><input autoFocus value={manualCode} onChange={event => setManualCode(event.target.value)} placeholder="Barcode or SKU" required /></label>
+          <label className="field"><span>Name</span><input value={quickName} onChange={event => setQuickName(event.target.value)} placeholder="Product name" required /></label>
+          <label className="field"><span>Selling price</span><input type="number" min="0" step="0.01" value={quickSelling} onChange={event => setQuickSelling(event.target.value)} placeholder="0.00" required /></label>
+          <label className="field"><span>Buying price (optional)</span><input type="number" min="0" step="0.01" value={quickBuying} onChange={event => setQuickBuying(event.target.value)} placeholder="0.00" /></label>
+          <button type="submit" className="button primary" disabled={busy}>Save &amp; add to sale</button>
+        </form>}
         <div className="category-chips">{categories.map(item => <button key={item} className={category === item ? 'selected' : ''} onClick={() => setCategory(item)}>{item}</button>)}</div>
         <div className="product-grid">{visible.map(product => <button className="product-tile" key={product.id} disabled={product.quantity === 0} onClick={() => props.addToCart(product)}>
           <span className="product-tile-icon">{product.image ? <img src={product.image} alt="" /> : <Package size={19} />}</span><strong>{product.name}</strong><small>{product.sku} · {product.quantity} available</small><span className="product-tile-price">{money(product.selling_price)}</span>
@@ -804,7 +816,7 @@ function PointOfSale(props: {
               : 'Warranty & serials ▸'
             return <div className="posx-line" key={line.product.id}>
               <div className="posx-line-top"><strong>{line.product.name}</strong><strong className="posx-line-total">{money(line.product.selling_price * line.quantity - line.discount)}</strong></div>
-              <div className="posx-line-sub">{money(line.product.selling_price)} each</div>
+              <div className="posx-line-sub"><label className="posx-line-price">Price (Rs.) each<input aria-label={`Price for ${line.product.name}`} type="number" min="0" step="0.01" value={line.unitPrice ?? line.product.selling_price} onChange={event => updateLine(line.product.id, { unitPrice: Number(event.target.value) })} /></label></div>
               <div className="posx-line-controls">
                 <div className="posx-qty"><button aria-label="Decrease quantity" onClick={() => line.quantity === 1 ? props.setCart(current => current.filter(item => item.product.id !== line.product.id)) : updateLine(line.product.id, { quantity: line.quantity - 1 })}>−</button><span>{line.quantity}</span><button aria-label="Increase quantity" disabled={line.quantity >= line.product.quantity} onClick={() => updateLine(line.product.id, { quantity: line.quantity + 1 })}>+</button></div>
                 <label className="posx-discount">Discount (Rs.)<input aria-label={`Discount for ${line.product.name}`} type="number" min="0" max={line.product.selling_price * line.quantity} step="0.01" value={line.discount} onChange={event => updateLine(line.product.id, { discount: Number(event.target.value) })} /></label>

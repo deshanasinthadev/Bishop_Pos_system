@@ -471,3 +471,6 @@ dialog { border-radius: 20px; border-color: #e2eaf3; box-shadow: 0 30px 80px rgb
 .posx-checkout kbd{margin-left:6px;background:#ffffff20;color:#fff;border-color:#ffffff4a}
 .cart-panel.posx .empty-cart{font-size:15px}
 .cart-panel.posx .empty-cart small{font-size:13px}
+.posx-line-price{display:inline-flex;align-items:center;gap:8px;font-weight:650;color:#475569}
+.posx-line-price input{min-height:40px;width:118px;font-size:16px;font-weight:700;border:1.5px solid #cbd8e6;border-radius:9px;padding:0 10px;color:#0b3b8f;background:#f8fbff}
+.posx-new-product-btn{min-height:38px;font-size:13.5px;white-space:nowrap;flex:0 0 auto}

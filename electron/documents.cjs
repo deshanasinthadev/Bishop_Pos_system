@@ -61,6 +61,18 @@ function appendSalesRegister(folder, sale) {
 function invoicesFolderPath(app) {
   return path.join(app.getPath('documents'), 'Bishop Technologies', 'Invoices')
 }
+function invoiceDownloadPath(app, sale) {
+  return path.join(app.getPath('downloads'), invoiceFileName(sale))
+}
+function archiveInvoiceCopy(app, sale, sourcePath) {
+  try {
+    const folder = invoicesFolderPath(app)
+    fs.mkdirSync(folder, { recursive: true })
+    const archivePath = path.join(folder, invoiceFileName(sale))
+    if (path.resolve(archivePath) !== path.resolve(sourcePath)) fs.copyFileSync(sourcePath, archivePath)
+    return archivePath
+  } catch (error) { console.warn('Invoice archive copy failed:', error.message); return '' }
+}
 
 const logoDataUrl = (() => {
   try { return 'data:image/png;base64,' + fs.readFileSync(path.join(__dirname, 'assets', 'bishop-logo.png')).toString('base64') }
@@ -480,12 +492,10 @@ function registerDocuments(api) {
     const sale = saleDetail(id)
     const international = phoneInternational(sale.whatsapp_number || sale.phone)
     if (!international || international.length < 9) throw new Error('This customer needs a valid WhatsApp number')
-    const folder = invoicesFolderPath(app)
-    fs.mkdirSync(folder, { recursive: true })
-    const fileName = invoiceFileName(sale)
-    const destination = path.join(folder, fileName)
+    const destination = invoiceDownloadPath(app, sale)
     const generated = await document({ kind: 'invoice', id: sale.id, mode: 'pdf' }, destination)
     if (!generated) throw new Error('The invoice PDF could not be generated')
+    archiveInvoiceCopy(app, sale, destination)
     const warrantyCodes = (sale.warranties || []).map(warranty => warranty.warranty_code || 'WAR-' + warranty.id).filter(Boolean)
     const message = [
       `Hello ${sale.customer || 'Customer'}, thank you for shopping with Bishop Technologies.`,
@@ -500,18 +510,20 @@ function registerDocuments(api) {
   })
   register('sales:saveInvoiceFile', sales, async ({ id }) => {
     const sale = saleDetail(integer(id, 'invoice ID'))
-    const folder = invoicesFolderPath(app)
-    fs.mkdirSync(folder, { recursive: true })
-    const destination = path.join(folder, invoiceFileName(sale))
+    const destination = invoiceDownloadPath(app, sale)
     const generated = await document({ kind: 'invoice', id: sale.id, mode: 'pdf' }, destination)
     if (!generated) throw new Error('The invoice PDF could not be generated')
+    const folder = invoicesFolderPath(app)
+    const archivePath = archiveInvoiceCopy(app, sale, destination)
     const { registerPath, added } = appendSalesRegister(folder, sale)
     if (audit) audit('Invoice PDF saved', `${sale.invoice_no} · ${destination}`)
-    return { pdfPath: destination, fileName: path.basename(destination), registerPath, registerAdded: added, folder }
+    return { pdfPath: destination, archivePath, fileName: path.basename(destination), registerPath, registerAdded: added, folder: path.dirname(destination) }
   })
   register('sales:showInvoiceFile', sales, ({ id }) => {
     const sale = saleDetail(integer(id, 'invoice ID'))
-    const destination = path.join(invoicesFolderPath(app), invoiceFileName(sale))
+    const downloaded = invoiceDownloadPath(app, sale)
+    const archived = path.join(invoicesFolderPath(app), invoiceFileName(sale))
+    const destination = fs.existsSync(downloaded) ? downloaded : archived
     if (!fs.existsSync(destination)) throw new Error('Save the invoice PDF first (Save PDF file button)')
     shell.showItemInFolder(destination)
     return destination
@@ -1099,4 +1111,4 @@ function registerDocuments(api) {
      WHERE (?='' OR h.entity_type=?) ORDER BY h.id DESC LIMIT 200`, entityType, entityType))
 }
 
-module.exports = { registerDocuments, invoiceFileName, salesRegisterRow, appendSalesRegister, SALES_REGISTER_HEADER }
+module.exports = { registerDocuments, invoiceFileName, invoiceDownloadPath, salesRegisterRow, appendSalesRegister, SALES_REGISTER_HEADER }
